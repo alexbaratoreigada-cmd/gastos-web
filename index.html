@@ -328,6 +328,7 @@
     <button data-tab="semanal">Semanal</button>
     <button data-tab="mensual">Mensual</button>
     <button data-tab="anual">Anual</button>
+    <button data-tab="presupuesto">Presupuesto</button>
     <button data-tab="exportar">Exportar</button>
   </nav>
 
@@ -571,6 +572,71 @@
     <div class="card" id="yearMonthly" style="display:none;">
       <h3>Desglose mes a mes</h3>
       <div id="yearMonthlyBars"></div>
+    </div>
+  </section>
+
+  <!-- TAB PRESUPUESTO -->
+  <section class="panel" id="tab-presupuesto">
+    <div id="presupuestoEmpty" class="card" style="text-align:center; color:var(--text-soft);">
+      Todavía no has cargado ningún movimiento. Ve a <strong>1 · Cargar CSV</strong> para empezar.
+    </div>
+    <div id="presupuestoContent" style="display:none;">
+
+      <div class="card">
+        <h3>Regla 50/30/20</h3>
+        <p style="font-size:13px; color:var(--text-soft); margin-top:-6px;">
+          De los ingresos de cada mes: 50% a <strong>Necesidades</strong>, 30% a <strong>Deseos</strong>, 20% a <strong>Ahorro</strong>. El ingreso sale de las nóminas y prestaciones que ya tienes en Movimientos — no hace falta introducirlo a mano, y como se recalcula mes a mes, un mes con menos ingreso ajusta el objetivo solo.
+        </p>
+        <div class="row"><label>Mes <select id="budgetMonthSelect"></select></label></div>
+        <div id="budgetPockets"></div>
+      </div>
+
+      <details class="card" id="budgetConfigCard">
+        <summary style="cursor:pointer; font-weight:700; font-family:var(--display); font-size:16px; color:var(--text);">Configurar presupuesto</summary>
+        <div style="margin-top:14px;">
+          <div class="row">
+            <label>Reserva de seguridad antes de repartir (€)
+              <input type="number" id="budgetBuffer" min="0" step="10" style="width:110px;">
+            </label>
+            <label>Aviso al llegar a (%)
+              <input type="number" id="budgetUmbralAviso" min="1" max="200" style="width:80px;">
+            </label>
+            <label>Alerta al superar (%)
+              <input type="number" id="budgetUmbralCritico" min="1" max="300" style="width:80px;">
+            </label>
+          </div>
+          <label style="flex-direction:row; align-items:center; gap:8px; font-weight:700; color:var(--text); margin-bottom:14px;">
+            <input type="checkbox" id="budgetRollover"> Arrastrar el sobrante o el exceso de cada bolsillo al mes siguiente
+          </label>
+          <p style="font-size:12.5px; color:var(--text-soft); margin:0 0 8px;">
+            A qué bolsillo va cada categoría — el reparto es por categoría completa (por ejemplo, toda "Alimentación" cuenta igual, sin separar súper de restaurante). Si quieres esa distinción, créate una categoría propia en <strong>2 · Reglas</strong>.
+          </p>
+          <div id="budgetCategoryMap"></div>
+        </div>
+      </details>
+
+      <div class="card">
+        <h3>Metas de ahorro</h3>
+        <p style="font-size:13px; color:var(--text-soft); margin-top:-6px;">
+          El progreso es el ahorro acumulado estimado (ingresos menos Necesidades y Deseos gastados, sumado mes a mes) — no el saldo real de una cuenta, ya que los traspasos a tu hucha se excluyen como movimiento interno. Todas las metas comparten ese mismo acumulado.
+        </p>
+        <div id="budgetGoalsSummary" style="font-size:13px; margin-bottom:12px;"></div>
+        <div id="budgetGoalsList"></div>
+        <div class="row" style="margin-top:6px;">
+          <label style="flex:1; min-width:160px;">Nombre
+            <input type="text" id="goalNombre" placeholder="ej. Fondo de emergencia">
+          </label>
+          <label>Objetivo (€)
+            <input type="text" id="goalObjetivo" placeholder="ej. 3000" style="width:110px;">
+          </label>
+          <label>Fecha límite (opcional)
+            <input type="date" id="goalFecha">
+          </label>
+          <button class="btn small" id="addGoalBtn">Añadir meta</button>
+        </div>
+        <div class="status" id="goalStatus"></div>
+      </div>
+
     </div>
   </section>
 
@@ -959,6 +1025,7 @@ document.querySelectorAll('nav.tabs button').forEach(btn => {
     if (btn.dataset.tab === 'reglas') renderRules();
     if (btn.dataset.tab === 'resumen') renderResumen();
     if (btn.dataset.tab === 'exportar') renderExportar();
+    if (btn.dataset.tab === 'presupuesto') renderPresupuesto();
   });
 });
 
@@ -2174,6 +2241,277 @@ document.getElementById('notionAllBtn').addEventListener('click', async () => {
   setNotionStatus(msg, guardados === listos.length ? 'ok' : 'err');
 });
 
+/* ===================== Presupuesto: regla 50/30/20 =====================
+   Motor deliberadamente simple para poder anadir mas adelante otras reglas
+   (pagarse a uno mismo primero, ahorro agresivo) sin rehacer esto: toda la
+   logica pasa por computeBudgetSeries(), que calcula la serie de meses una
+   vez; el resto son solo lecturas de esa serie. Cambiar de regla el dia de
+   manana es sustituir el 0.5/0.3/0.2 de ahi por la regla elegida.
+
+   El ingreso de cada mes sale de state._monthIngresos (ya calculado por
+   populatePeriodSelectors a partir de los movimientos positivos, respetando
+   el filtro de atipicos): no se pide salario a mano, y como se recalcula mes
+   a mes, un ingreso variable (menos horas, sin paga extra, etc.) ajusta el
+   objetivo de ese mes solo — no hay un salario fijo que se quede desfasado. */
+
+// Necesidades = gasto dificil de evitar a corto plazo; Deseos = todo lo demas.
+// Categorias nuevas que el usuario cree caen en Deseos por defecto: es la
+// suposicion mas prudente (mejor pedir que se revise a mano que dar por
+// "necesario" un gasto que no lo es).
+const DEFAULT_BUDGET_BUCKETS = {
+  'Vivienda': 'necesidades', 'Alimentación': 'necesidades', 'Salud': 'necesidades',
+  'Seguros': 'necesidades', 'Banco y comisiones': 'necesidades', 'Transporte': 'necesidades',
+  'Educación': 'necesidades', 'Efectivo': 'necesidades',
+  'Ocio': 'deseos', 'Deporte': 'deseos', 'Ropa y calzado': 'deseos', 'Tecnología': 'deseos',
+  'Hogar': 'deseos', 'Cuidado personal': 'deseos', 'Regalos': 'deseos', 'Mascotas': 'deseos',
+  'Hobbies': 'deseos', 'Compras': 'deseos', 'Otros': 'deseos'
+};
+
+function budgetDefaults(){
+  return { buffer: 0, umbralAviso: 80, umbralCritico: 100, rollover: false, categoriaBolsillo: {}, metas: [] };
+}
+if (!state.budget) state.budget = budgetDefaults();
+
+function bolsilloDe(categoria){
+  return state.budget.categoriaBolsillo[categoria] || DEFAULT_BUDGET_BUCKETS[categoria] || 'deseos';
+}
+
+/** Gasto del mes agrupado en necesidades/deseos, a partir de _monthGroups (ya excluye atípicos). */
+function gastoPorBolsillo(mk){
+  const resultado = { necesidades: { total: 0, porCategoria: {} }, deseos: { total: 0, porCategoria: {} } };
+  const g = (state._monthGroups || {})[mk];
+  if (!g) return resultado;
+  Object.entries(g.porCategoria).forEach(([cat, datos]) => {
+    const b = resultado[bolsilloDe(cat)];
+    b.total += datos.total;
+    b.porCategoria[cat] = datos.total;
+  });
+  return resultado;
+}
+
+/** Proyeccion lineal a fin de mes. Solo proyecta el mes en curso: uno ya cerrado no se proyecta, el gasto real ya es el definitivo. */
+function proyeccionFinDeMes(mk, gastadoTotal){
+  const hoy = new Date();
+  if (monthKey(hoy) !== mk) return gastadoTotal;
+  const [y, mo] = mk.split('-').map(Number);
+  const diasDelMes = new Date(y, mo, 0).getDate();
+  const diaActual = hoy.getDate();
+  if (diaActual <= 0) return gastadoTotal;
+  return (gastadoTotal / diaActual) * diasDelMes;
+}
+
+/**
+ * Recorre todos los meses con datos, en orden, arrastrando el sobrante o el
+ * exceso de cada bolsillo si el arrastre esta activado. Se hace en una sola
+ * pasada secuencial (no recursiva) para que el arrastre de enero llegue a
+ * febrero, el de febrero a marzo, etc., sin recalcular en cascada.
+ */
+function computeBudgetSeries(){
+  const monthIngresos = state._monthIngresos || {};
+  const monthGroups = state._monthGroups || {};
+  const keys = [...new Set([...Object.keys(monthIngresos), ...Object.keys(monthGroups)])].sort();
+  const cfg = state.budget;
+  const serie = {};
+  let arrastreNecesidades = 0, arrastreDeseos = 0;
+  keys.forEach(mk => {
+    const ingreso = monthIngresos[mk] || 0;
+    const disponible = Math.max(0, ingreso - (cfg.buffer || 0));
+    const objetivo = {
+      necesidades: Math.max(0, disponible * 0.5 + (cfg.rollover ? arrastreNecesidades : 0)),
+      deseos: Math.max(0, disponible * 0.3 + (cfg.rollover ? arrastreDeseos : 0)),
+      ahorro: disponible * 0.2
+    };
+    const gastado = gastoPorBolsillo(mk);
+    const ahorroReal = ingreso - gastado.necesidades.total - gastado.deseos.total;
+    serie[mk] = { ingreso, disponible, objetivo, gastado, ahorroReal };
+    arrastreNecesidades = objetivo.necesidades - gastado.necesidades.total;
+    arrastreDeseos = objetivo.deseos - gastado.deseos.total;
+  });
+  return serie;
+}
+
+function ahorroAcumuladoTotal(serie){
+  return Object.values(serie).reduce((s, m) => s + m.ahorroReal, 0);
+}
+
+/** Sugerencia practica cuando un bolsillo se acerca o supera su objetivo. */
+function sugerenciaBolsillo(nombre, gastado, objetivo, porCategoria){
+  if (objetivo <= 0 && gastado <= 0) return null;
+  const pct = objetivo > 0 ? (gastado / objetivo) * 100 : (gastado > 0 ? Infinity : 0);
+  if (pct < state.budget.umbralAviso) return null;
+  const top = Object.entries(porCategoria).sort((a, b) => b[1] - a[1]).slice(0, 2);
+  const detalle = top.map(([c, v]) => `${c} (${fmtEUR(v)})`).join(' y ');
+  if (pct >= state.budget.umbralCritico){
+    const exceso = gastado - objetivo;
+    return { nivel: 'critico', texto: `Ya has superado ${nombre} en ${fmtEUR(exceso)}. Lo que más pesa: ${detalle || 'sin desglose'}.` };
+  }
+  return { nivel: 'aviso', texto: `Vas al ${Math.round(pct)}% de ${nombre}. Vigila sobre todo ${detalle || 'tus próximos gastos'} para no pasarte.` };
+}
+
+const BUCKET_COLOR = { necesidades: '#2F7DB0', deseos: '#7A4B8C', ahorro: '#1C7A5C' };
+const BUCKET_LABEL = { necesidades: 'Necesidades', deseos: 'Deseos', ahorro: 'Ahorro' };
+
+function renderBolsillo(bolsillo, gastado, objetivo, porCategoria){
+  const color = BUCKET_COLOR[bolsillo];
+  const pct = objetivo > 0 ? Math.min(999, (gastado / objetivo) * 100) : (gastado > 0 ? 999 : 0);
+  let barColor = color;
+  if (pct >= state.budget.umbralCritico) barColor = 'var(--expense)';
+  else if (pct >= state.budget.umbralAviso) barColor = 'var(--warn)';
+  const sugerencia = bolsillo !== 'ahorro' ? sugerenciaBolsillo(BUCKET_LABEL[bolsillo], gastado, objetivo, porCategoria) : null;
+  return `
+    <div class="line"><span class="label">${BUCKET_LABEL[bolsillo]}</span><span class="dots"></span><span class="amt">${fmtEUR(gastado)} / ${fmtEUR(objetivo)}</span></div>
+    <div class="bar-track"><div class="bar-fill grow-bar" data-final="${Math.min(100, pct)}" style="width:0%; background:${barColor};"></div></div>
+    ${sugerencia ? `<div class="tag ${sugerencia.nivel === 'critico' ? 'warn' : 'info'}" style="margin:2px 0 12px;">${ICON.warn} ${sugerencia.texto}</div>` : '<div style="margin-bottom:10px;"></div>'}
+  `;
+}
+
+function renderPresupuesto(){
+  const empty = document.getElementById('presupuestoEmpty');
+  const content = document.getElementById('presupuestoContent');
+  if (!state.movimientos.length){ empty.style.display = 'block'; content.style.display = 'none'; return; }
+  empty.style.display = 'none'; content.style.display = 'block';
+
+  // Config
+  document.getElementById('budgetBuffer').value = state.budget.buffer;
+  document.getElementById('budgetUmbralAviso').value = state.budget.umbralAviso;
+  document.getElementById('budgetUmbralCritico').value = state.budget.umbralCritico;
+  document.getElementById('budgetRollover').checked = state.budget.rollover;
+
+  const catMapEl = document.getElementById('budgetCategoryMap');
+  catMapEl.innerHTML = categoriasUnicas().map(cat => `
+    <div class="row" style="margin-bottom:6px; gap:10px;">
+      <span style="flex:1; min-width:140px; font-weight:600; font-size:13.5px;">${cat}</span>
+      <select data-cat="${cat}" class="budget-bucket-select">
+        <option value="necesidades" ${bolsilloDe(cat) === 'necesidades' ? 'selected' : ''}>Necesidades</option>
+        <option value="deseos" ${bolsilloDe(cat) === 'deseos' ? 'selected' : ''}>Deseos</option>
+      </select>
+    </div>
+  `).join('');
+  catMapEl.querySelectorAll('.budget-bucket-select').forEach(sel => {
+    sel.addEventListener('change', e => {
+      state.budget.categoriaBolsillo[e.target.dataset.cat] = e.target.value;
+      persistir();
+      renderPresupuesto();
+    });
+  });
+
+  const serie = computeBudgetSeries();
+  const keys = Object.keys(serie).sort().reverse();
+
+  const monthSel = document.getElementById('budgetMonthSelect');
+  const prevVal = monthSel.value;
+  monthSel.innerHTML = keys.map(k => {
+    const [y, mo] = k.split('-');
+    return `<option value="${k}">${MESES[+mo - 1]} ${y}</option>`;
+  }).join('');
+  if (keys.includes(prevVal)) monthSel.value = prevVal;
+  else if (keys.length) monthSel.value = keys.includes(monthKey(new Date())) ? monthKey(new Date()) : keys[0];
+
+  const mk = monthSel.value;
+  const datos = serie[mk];
+  const pockets = document.getElementById('budgetPockets');
+  if (!datos || datos.ingreso <= 0){
+    pockets.innerHTML = `<p style="font-size:13.5px; color:var(--text-soft); margin-top:14px;">No se ha detectado ningún ingreso en ${mk ? MESES[+mk.split('-')[1] - 1] + ' ' + mk.split('-')[0] : 'este mes'} — sin ingreso no hay objetivo que calcular. Revisa que la nómina esté cargada y no marcada como atípica.</p>`;
+  } else {
+    const esMesActual = mk === monthKey(new Date());
+    const gN = esMesActual ? proyeccionFinDeMes(mk, datos.gastado.necesidades.total) : datos.gastado.necesidades.total;
+    const gD = esMesActual ? proyeccionFinDeMes(mk, datos.gastado.deseos.total) : datos.gastado.deseos.total;
+    // El ahorro se proyecta con los MISMOS gN/gD de arriba (no con el ahorro real
+    // a fecha de hoy): si no, los tres bolsillos contarian historias distintas —
+    // dos proyectadas a fin de mes y uno a fecha de hoy — y no cuadrarian entre si.
+    const ahorroMostrado = esMesActual ? (datos.ingreso - gN - gD) : datos.ahorroReal;
+    const proyeccionNota = esMesActual ? `<p style="font-size:12px; color:var(--text-soft); margin:10px 0 0;">Mes en curso: los tres bolsillos son una proyección a fin de mes al ritmo de gasto actual, no lo gastado hasta hoy.</p>` : '';
+    pockets.innerHTML = `
+      <div style="font-size:12px; color:var(--text-soft); font-weight:700; text-transform:uppercase; letter-spacing:.04em; margin:14px 0 4px;">Ingreso del mes: ${fmtEUR(datos.ingreso)}${state.budget.buffer ? ` · reserva ${fmtEUR(state.budget.buffer)}` : ''}</div>
+      ${renderBolsillo('necesidades', gN, datos.objetivo.necesidades, datos.gastado.necesidades.porCategoria)}
+      ${renderBolsillo('deseos', gD, datos.objetivo.deseos, datos.gastado.deseos.porCategoria)}
+      ${renderBolsillo('ahorro', Math.max(0, ahorroMostrado), datos.objetivo.ahorro, {})}
+      ${ahorroMostrado < 0 ? `<div class="tag warn">${ICON.warn} ${esMesActual ? 'Al ritmo actual, este mes' : 'Este mes'} habrás gastado ${fmtEUR(-ahorroMostrado)} más de lo que ingresas — no hay ahorro real, al contrario.</div>` : ''}
+      ${proyeccionNota}
+    `;
+    requestAnimationFrame(() => {
+      pockets.querySelectorAll('.grow-bar').forEach(el => { el.style.width = el.dataset.final + '%'; });
+    });
+  }
+
+  renderBudgetGoals(serie);
+}
+
+document.getElementById('budgetMonthSelect').addEventListener('change', renderPresupuesto);
+['budgetBuffer','budgetUmbralAviso','budgetUmbralCritico'].forEach(id => {
+  document.getElementById(id).addEventListener('change', e => {
+    const n = parseFloat(e.target.value);
+    const campo = id === 'budgetBuffer' ? 'buffer' : id === 'budgetUmbralAviso' ? 'umbralAviso' : 'umbralCritico';
+    state.budget[campo] = isNaN(n) ? 0 : Math.max(0, n);
+    persistir();
+    renderPresupuesto();
+  });
+});
+document.getElementById('budgetRollover').addEventListener('change', e => {
+  state.budget.rollover = e.target.checked;
+  persistir();
+  renderPresupuesto();
+});
+
+/* ---- Metas de ahorro ---- */
+function renderBudgetGoals(serie){
+  const acumulado = ahorroAcumuladoTotal(serie);
+  const resumen = document.getElementById('budgetGoalsSummary');
+  resumen.innerHTML = `Ahorro acumulado estimado en todo lo cargado: <strong style="font-family:var(--mono); color:${acumulado >= 0 ? 'var(--income)' : 'var(--expense)'};">${acumulado >= 0 ? '+' : ''}${fmtEUR(acumulado)}</strong>`;
+
+  const list = document.getElementById('budgetGoalsList');
+  if (!state.budget.metas.length){
+    list.innerHTML = '<p style="font-size:13px; color:var(--text-soft);">Todavía no has añadido ninguna meta.</p>';
+    return;
+  }
+  list.innerHTML = state.budget.metas.map((meta, i) => {
+    const pct = meta.objetivo > 0 ? Math.min(100, Math.max(0, (acumulado / meta.objetivo) * 100)) : 0;
+    const restante = Math.max(0, meta.objetivo - acumulado);
+    let plazoTxt = '';
+    if (meta.fechaLimite){
+      const dias = Math.ceil((new Date(meta.fechaLimite) - new Date()) / 86400000);
+      plazoTxt = dias >= 0
+        ? ` · ${dias} día${dias === 1 ? '' : 's'} para el ${meta.fechaLimite}`
+        : ` · el plazo (${meta.fechaLimite}) ya pasó`;
+    }
+    return `
+      <div class="line"><span class="label">${meta.nombre}</span><span class="dots"></span><span class="amt">${fmtEUR(Math.max(0, acumulado))} / ${fmtEUR(meta.objetivo)}</span></div>
+      <div class="bar-track"><div class="bar-fill grow-bar" data-final="${pct}" style="width:0%; background:${PALETTE[1]};"></div></div>
+      <div class="line sub" style="margin-bottom:10px;"><span class="label">${restante > 0 ? `Faltan ${fmtEUR(restante)}` : 'Meta alcanzada'}${plazoTxt}</span><span class="dots"></span><button class="btn-icon-del" data-goal-del="${i}" title="Eliminar esta meta">${ICON.trash}</button></div>
+    `;
+  }).join('');
+  requestAnimationFrame(() => {
+    list.querySelectorAll('.grow-bar').forEach(el => { el.style.width = el.dataset.final + '%'; });
+  });
+  list.querySelectorAll('[data-goal-del]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      state.budget.metas.splice(+e.currentTarget.dataset.goalDel, 1);
+      persistir();
+      renderPresupuesto();
+    });
+  });
+}
+
+document.getElementById('addGoalBtn').addEventListener('click', () => {
+  const status = document.getElementById('goalStatus');
+  const nombre = document.getElementById('goalNombre').value.trim();
+  const objetivo = parseImporteStr(document.getElementById('goalObjetivo').value);
+  const fechaLimite = document.getElementById('goalFecha').value;
+  if (!nombre || isNaN(objetivo) || objetivo <= 0){
+    status.textContent = 'Escribe un nombre y un importe objetivo mayor que 0.';
+    status.className = 'status err';
+    return;
+  }
+  state.budget.metas.push({ id: Date.now(), nombre, objetivo, fechaLimite: fechaLimite || null });
+  persistir();
+  document.getElementById('goalNombre').value = '';
+  document.getElementById('goalObjetivo').value = '';
+  document.getElementById('goalFecha').value = '';
+  status.textContent = `Meta "${nombre}" añadida.`;
+  status.className = 'status ok';
+  renderPresupuesto();
+});
+
 /* ===================== Persistencia local =====================
    Hasta ahora todo vivia en memoria: al cerrar la pestana habia que volver a
    subir los CSV. Aqui se guarda el estado en localStorage, que es
@@ -2242,7 +2580,8 @@ function persistir(){
       movimientos: state.movimientos.map(serializarMovimiento),
       rules: state.rules,
       transferKeywords: state.transferKeywords,
-      excludeOutliers: state.excludeOutliers
+      excludeOutliers: state.excludeOutliers,
+      budget: state.budget
     }));
     renderStorageCard();
     return true;
@@ -2337,6 +2676,7 @@ function restaurarEstado(){
   if (Array.isArray(d.rules) && d.rules.length) state.rules = d.rules;
   if (Array.isArray(d.transferKeywords)) state.transferKeywords = d.transferKeywords;
   if (typeof d.excludeOutliers === 'boolean') state.excludeOutliers = d.excludeOutliers;
+  state.budget = Object.assign(budgetDefaults(), d.budget || {});
 
   flagAll(state.movimientos);
   document.getElementById('excludeOutliers').checked = state.excludeOutliers;
@@ -2346,6 +2686,7 @@ function restaurarEstado(){
   populatePeriodSelectors();
   renderResumen();
   renderExportar();
+  renderPresupuesto();
   return true;
 }
 
