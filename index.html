@@ -1,0 +1,2378 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mis Gastos</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..700;1,9..144,400..600&family=Schibsted+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<meta name="theme-color" content="#F2F7ED">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    color-scheme: light;
+    /* papel de libro mayor: verde contable pálido, no el crema habitual */
+    --bg: #F2F7ED;
+    --bg-deep: #E6EFDD;
+    --card: #FFFEFB;
+    --card-alt: #F7F4EB;
+    --text: #2A241D;
+    --text-soft: #766E5C;
+    --border: #DCE3D0;
+    --border-strong: #C1CFAF;
+    --track: #E6EFDD;
+    /* sello de tinta coral: el unico acento llamativo del sistema */
+    --primary: #E2542B;
+    --primary-bright: #F27246;
+    --primary-soft: #FBE3D9;
+    --expense: #C0402A;
+    --expense-soft: #FAE4DC;
+    --income: #1C7A5C;
+    --income-soft: #DFF1E7;
+    --warn: #AD7817;
+    --warn-soft: #F6E8CE;
+    --radius: 18px;
+    --radius-sm: 11px;
+    --shadow: 0 1px 2px rgba(42,36,29,.05), 0 16px 30px -18px rgba(42,36,29,.22);
+    --shadow-pop: 0 10px 22px -8px rgba(226,84,43,.4);
+    --display: "Fraunces", Georgia, "Times New Roman", serif;
+    --sans: "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: "Space Mono", ui-monospace, "SF Mono", "Cascadia Code", "Courier New", monospace;
+  }
+  /* Diseno de un solo tema, a proposito: el papel de libro mayor y la tinta
+     coral son la identidad visual, no un valor por defecto que invertir. */
+
+  @media (prefers-reduced-motion: reduce){
+    *, *::before, *::after{ animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important; scroll-behavior:auto !important; }
+  }
+
+  *{ box-sizing:border-box; }
+  html,body{ margin:0; padding:0; }
+  body{
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height:100vh;
+    padding: 40px 18px 80px;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  .wrap{ max-width: 900px; margin: 0 auto; }
+  ::selection{ background: var(--primary); color: #fff; }
+  :focus-visible{ outline: 2.5px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+
+  /* ---- cabecera ---- */
+  header.top{ text-align:center; margin-bottom:30px; }
+  header.top .eyebrow{
+    display:inline-flex; align-items:center; gap:6px;
+    font-family: var(--mono);
+    font-size:11.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+    color: var(--primary);
+    background: var(--primary-soft);
+    border: 1px dashed var(--primary);
+    padding:6px 14px; border-radius:100px; margin-bottom:18px;
+    transform: rotate(-1.2deg);
+  }
+  header.top h1{
+    font-family: var(--display);
+    font-size: clamp(32px, 6vw, 50px);
+    font-weight: 600;
+    font-style: italic;
+    margin:0 0 10px;
+    letter-spacing:-0.01em;
+    color: var(--text);
+    text-wrap: balance;
+  }
+  header.top p{
+    color: var(--text-soft); font-size:15px; line-height:1.6; margin:0 auto; max-width:520px;
+  }
+
+  /* ---- navegacion: pestanas de cuaderno ---- */
+  nav.tabs{
+    display:flex; flex-wrap:wrap; gap:4px; justify-content:center;
+    background: var(--card);
+    border:1px solid var(--border);
+    padding:6px; border-radius: 100px;
+    margin: 26px auto 26px;
+    box-shadow: var(--shadow);
+    max-width: fit-content;
+  }
+  nav.tabs button{
+    font-family: var(--sans);
+    font-size:13.5px;
+    font-weight:600;
+    background: transparent;
+    color: var(--text-soft);
+    border: none;
+    padding: 9px 16px;
+    border-radius: 100px;
+    cursor:pointer;
+    transition: background .2s ease, color .2s ease, transform .15s cubic-bezier(.34,1.56,.64,1);
+  }
+  nav.tabs button:hover{ color: var(--text); }
+  nav.tabs button:active{ transform: scale(.94); }
+  nav.tabs button.active{
+    background: var(--primary);
+    color: #fff;
+    animation: tabPop .3s cubic-bezier(.34,1.56,.64,1);
+  }
+  @keyframes tabPop{ from{ transform:scale(.9); } 60%{ transform:scale(1.04); } to{ transform:scale(1); } }
+
+  .panel{ display:none; }
+  .panel.active{ display:block; animation: fadeIn .35s cubic-bezier(.22,1,.36,1); }
+  @keyframes fadeIn{ from{ opacity:0; transform:translateY(6px);} to{ opacity:1; transform:none; } }
+
+  /* ---- recibo: la pieza central del sistema visual ----
+     borde festoneado arriba y abajo, como un tique real, via
+     dos gradientes radiales repetidos en clip-path del pseudo-elemento. */
+  .receipt{
+    position:relative;
+    background: var(--card);
+    color: var(--text);
+    padding: 30px 28px 26px;
+    border-radius: 6px;
+    box-shadow: var(--shadow);
+    margin-bottom: 26px;
+    isolation: isolate;
+  }
+  .receipt::before, .receipt::after{
+    content:''; position:absolute; left:0; right:0; height:11px;
+    background-image: radial-gradient(circle at 11px 50%, transparent 6.5px, var(--card) 7px);
+    background-size: 22px 22px; background-repeat: repeat-x;
+  }
+  .receipt::before{ top:-1px; }
+  .receipt::after{ bottom:-1px; transform: scaleY(-1); }
+  .receipt h2{
+    font-family: var(--display);
+    font-size:22px;
+    font-weight:600;
+    margin:0 0 4px;
+    display:flex; align-items:center; justify-content:space-between; gap:10px;
+    letter-spacing:-0.01em;
+  }
+  .receipt .sub{ font-size:13px; color: var(--text-soft); margin-bottom:18px; font-family: var(--mono); }
+  .dashed{ border:none; border-top:1.5px dashed var(--border-strong); margin: 18px 0; }
+
+  .line{
+    display:flex; align-items:baseline; gap:10px;
+    font-size:14.5px; margin: 10px 0 4px;
+  }
+  .line .label{ white-space:nowrap; font-weight:600; }
+  .line .dots{ flex:1; border-bottom:1.5px dotted var(--border-strong); margin-bottom:4px; }
+  .line .amt{ white-space:nowrap; font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight:700; margin-left:auto; }
+  .line.sub{ padding-left:18px; font-size:12.5px; color: var(--text-soft); margin:5px 0; }
+  .line.sub .label{ font-weight:500; }
+  .line.sub .amt{ font-weight:600; }
+  .line.total{ font-size:18px; margin-top:14px; }
+  .line.total .label{ font-weight:700; font-family: var(--display); font-style:italic; }
+  .line.total .amt{ color: var(--expense); font-weight:700; }
+
+  .bar-track{ background:var(--track); border-radius:100px; height:8px; margin: 5px 0 12px; overflow:hidden; }
+  .bar-fill{ height:100%; border-radius:100px; background: linear-gradient(90deg, var(--primary), var(--primary-bright)); transition: width .7s cubic-bezier(.22,1,.36,1); }
+
+  .stamp{
+    display:inline-flex; align-items:center; font-family: var(--mono); font-size:11px; font-weight:700; letter-spacing:.03em; text-transform:uppercase;
+    color: var(--primary); background: var(--primary-soft); border: 1.5px dashed var(--primary);
+    padding:4px 10px; border-radius:6px; transform: rotate(-2deg);
+  }
+  .tag{
+    display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:700;
+    padding:3px 9px; border-radius:100px; white-space:nowrap;
+  }
+  .tag.warn{ color: var(--warn); background: var(--warn-soft); }
+  .tag.info{ color: var(--primary); background: var(--primary-soft); }
+  .tag svg{ width:11px; height:11px; }
+
+  /* ---- controles genericos ---- */
+  .card{
+    background: var(--card); border:1px solid var(--border); border-radius: var(--radius);
+    padding:24px 26px; margin-bottom:20px; box-shadow: var(--shadow);
+    transition: box-shadow .2s ease, transform .2s ease;
+  }
+  .card:hover{ box-shadow: 0 2px 4px rgba(42,36,29,.06), 0 20px 36px -20px rgba(42,36,29,.2); }
+  .card h3{ font-family: var(--display); font-size:18px; font-weight:600; margin:0 0 14px; color: var(--text); display:flex; align-items:center; gap:8px; }
+  .card h3 svg{ width:18px; height:18px; flex-shrink:0; color: var(--primary); }
+  .row{ display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin-bottom:12px; }
+  label{ font-size:12.5px; font-weight:600; color: var(--text-soft); display:flex; flex-direction:column; gap:6px; }
+  select, input[type=text], input[type=number], input[type=date], input[type=file]{
+    background: var(--card-alt); color: var(--text); border:1.5px solid var(--border); border-radius: var(--radius-sm);
+    padding:9px 12px; font-size:13.5px; font-family: var(--sans);
+    transition: border-color .15s ease, background .15s ease;
+  }
+  select:hover, input:hover{ border-color: var(--border-strong); }
+  select:focus, input:focus{ outline: 2.5px solid var(--primary); outline-offset:1px; border-color: var(--primary); }
+  input[type=checkbox]{ transform: scale(1.15); accent-color: var(--primary); }
+  button.btn{
+    font-family: var(--sans); font-size:13.5px; font-weight:700; background: var(--primary); color:#fff;
+    border:none; padding:10px 20px; border-radius: var(--radius-sm); cursor:pointer;
+    transition: filter .15s, transform .15s cubic-bezier(.34,1.56,.64,1), box-shadow .15s;
+    display:inline-flex; align-items:center; gap:7px;
+  }
+  button.btn svg{ width:15px; height:15px; }
+  button.btn:hover{ filter:brightness(1.06); transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+  button.btn:active{ transform: scale(.96) translateY(0); }
+  button.btn.secondary{ background: var(--card-alt); color: var(--text); border:1.5px solid var(--border); }
+  button.btn.secondary:hover{ box-shadow: 0 8px 18px -10px rgba(42,36,29,.25); border-color: var(--border-strong); }
+  button.btn.danger{ background: var(--expense-soft); color: var(--expense); }
+  button.btn.small{ padding:7px 14px; font-size:12.5px; }
+
+  .dropzone{
+    border:2px dashed var(--border-strong); border-radius: var(--radius); padding:44px 18px; text-align:center;
+    color: var(--text-soft); cursor:pointer; font-size:14px; transition: border-color .2s, background .2s, transform .2s;
+    background: var(--card-alt);
+  }
+  .dropzone:hover{ border-color: var(--primary); transform: translateY(-2px); }
+  .dropzone.drag{ border-color: var(--primary); background: var(--primary-soft); transform: scale(1.01); }
+  .dropzone strong{ color: var(--text); font-family: var(--display); font-size:17px; font-weight:600; }
+
+  table.data{ width:100%; border-collapse:collapse; font-size:13px; }
+  table.data th{
+    text-align:left; font-weight:700; color: var(--text-soft); text-transform:uppercase; font-size:10.5px; letter-spacing:.06em;
+    border-bottom:1.5px solid var(--border); padding:10px; white-space:nowrap;
+  }
+  table.data td{ padding:11px 10px; border-bottom:1px solid var(--border); vertical-align:middle; }
+  table.data tr{ transition: background .15s ease; }
+  table.data tr:hover td{ background: var(--card-alt); }
+  .table-scroll{ max-height:440px; overflow:auto; border-radius: var(--radius-sm); }
+  .amt-neg{ color: var(--expense); font-weight:700; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .amt-pos{ color: var(--income); font-weight:700; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .btn-icon-del{
+    background:none; border:none; cursor:pointer; padding:5px; border-radius:8px;
+    opacity:.5; transition: opacity .15s, background .15s, transform .15s; color: var(--expense);
+    display:inline-flex; align-items:center; justify-content:center;
+  }
+  .btn-icon-del svg{ width:15px; height:15px; }
+  .btn-icon-del:hover{ opacity:1; background: var(--expense-soft); transform: scale(1.08); }
+  .tag-unclassified{ display:inline-flex; color: var(--warn); }
+  .tag-unclassified svg{ width:13px; height:13px; }
+
+  .stats{ display:flex; flex-wrap:wrap; gap:14px; margin-bottom:20px; }
+  .stat{ background: var(--card); border:1px solid var(--border); border-radius: var(--radius); padding:18px 20px; min-width:150px; box-shadow: var(--shadow); flex:1; transition: transform .2s cubic-bezier(.22,1,.36,1), box-shadow .2s ease; }
+  .stat:hover{ transform: translateY(-3px); box-shadow: 0 4px 8px rgba(42,36,29,.07), 0 20px 34px -18px rgba(42,36,29,.24); }
+  .stat .num{ font-family: var(--mono); font-size:22px; font-weight:700; letter-spacing:-0.01em; font-variant-numeric: tabular-nums; }
+  .stat .lbl{ font-size:12px; color: var(--text-soft); font-weight:600; margin-top:4px; display:flex; align-items:center; gap:5px; }
+  .stat .lbl svg{ width:12px; height:12px; flex-shrink:0; }
+
+  /* ---- grafica de barras mensual ---- */
+  .chart-wrap{
+    display:flex; align-items:flex-end; gap:12px; height:210px; padding:14px 6px 0; overflow-x:auto;
+    background-color: var(--bg-deep);
+    background-image: repeating-linear-gradient(to top, var(--border) 0, var(--border) 1px, transparent 1px, transparent 25%);
+    background-size: 100% 150px; background-position: 0 0; border-radius:10px;
+  }
+  .chart-col{ flex:1; min-width:46px; display:flex; flex-direction:column; align-items:center; gap:8px; }
+  .chart-bar-fill{
+    width:100%; max-width:34px; height:0; border-radius:8px 8px 3px 3px;
+    background: linear-gradient(180deg, var(--primary-bright) 0%, var(--primary) 100%);
+    box-shadow: 0 3px 10px -2px rgba(226,84,43,.4);
+    transition: height .7s cubic-bezier(.22,1,.36,1), filter .15s ease, box-shadow .15s ease;
+    cursor: default;
+  }
+  .chart-bar-fill:hover{ filter:brightness(1.08); box-shadow: 0 6px 16px -4px rgba(226,84,43,.55); }
+  .chart-amt{ font-family: var(--mono); font-size:11px; font-weight:700; color:var(--text); white-space:nowrap; font-variant-numeric: tabular-nums; }
+  .chart-lbl{ font-size:11px; color:var(--text-soft); font-weight:600; white-space:nowrap; }
+
+  /* ---- donut de categorias ---- */
+  .donut{
+    width:176px; height:176px; border-radius:50%; flex-shrink:0; position:relative;
+    filter: drop-shadow(0 12px 22px rgba(42,36,29,.16));
+    transition: transform .3s cubic-bezier(.22,1,.36,1);
+  }
+  .donut:hover{ transform: scale(1.03) rotate(2deg); }
+  .donut-hole{
+    position:absolute; inset:28px; background:var(--card); border-radius:50%;
+    display:flex; align-items:center; justify-content:center; flex-direction:column;
+    box-shadow: inset 0 1px 3px rgba(42,36,29,.08);
+  }
+  .legend-row{
+    display:flex; align-items:center; gap:10px; font-size:13px; margin:3px 0; padding:7px 8px;
+    border-radius:8px; transition: background .15s ease, transform .15s ease;
+  }
+  .legend-row:hover{ background: var(--card-alt); transform: translateX(3px); }
+  .legend-dot{ width:12px; height:12px; border-radius:4px; flex-shrink:0; transform: rotate(-8deg); }
+
+  .status{ font-size:13px; color: var(--warn); margin-top:10px; font-weight:600; white-space:pre-wrap; }
+  .status.ok{ color: var(--income); }
+  .status.err{ color: var(--expense); }
+
+  footer.priv{
+    text-align:center; font-size:12.5px; color: var(--text-soft); margin-top:38px; font-weight:500;
+    display:flex; align-items:center; justify-content:center; gap:6px; flex-wrap:wrap;
+  }
+  footer.priv svg{ width:13px; height:13px; flex-shrink:0; }
+
+  input[type=text].keywords{ width:100%; }
+  .rules-grid{ display:grid; grid-template-columns: 1fr 1fr 2fr auto; gap:10px; align-items:center; margin-bottom:10px; }
+  .rules-grid.head{ font-size:11px; font-weight:700; color: var(--text-soft); text-transform:uppercase; letter-spacing:.04em; }
+  @media (max-width: 640px){
+    .rules-grid{ grid-template-columns: 1fr; }
+    .rules-grid.head{ display:none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="eyebrow">Panel personal de gastos</div>
+    <h1>Mis Gastos</h1>
+    <p>Sube tu extracto en CSV (ABANCA, B100 u otro banco), lo clasificamos automáticamente por palabras clave y revisa tus totales semanales, mensuales y anuales. Todo se procesa en tu navegador — nada se envía a ningún servidor.</p>
+  </header>
+
+  <nav class="tabs">
+    <button data-tab="cargar" class="active">1 · Cargar CSV</button>
+    <button data-tab="reglas">2 · Reglas</button>
+    <button data-tab="resumen">Resumen</button>
+    <button data-tab="movimientos">Movimientos</button>
+    <button data-tab="semanal">Semanal</button>
+    <button data-tab="mensual">Mensual</button>
+    <button data-tab="anual">Anual</button>
+    <button data-tab="exportar">Exportar</button>
+  </nav>
+
+  <!-- TAB 1: CARGAR -->
+  <section class="panel active" id="tab-cargar">
+    <div class="card" id="storageCard" style="display:none; border-color:var(--primary); background:var(--primary-soft);">
+      <h3 style="margin-bottom:6px;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/></svg> Tus datos siguen aquí</h3>
+      <p id="storageInfo" style="font-size:13px; color:var(--text-soft); margin:0 0 10px;"></p>
+      <div class="row" style="margin-bottom:0;">
+        <button class="btn secondary small" id="forgetDataBtn">Borrar los datos guardados de este navegador</button>
+      </div>
+    </div>
+
+    <div class="card" id="storageWarn" style="display:none; border-color:var(--warn); background:var(--warn-soft);">
+      <p id="storageWarnText" style="font-size:13px; margin:0;"></p>
+    </div>
+
+    <div class="card" id="sourcesCard" style="display:none;">
+      <h3>Cuentas cargadas</h3>
+      <div id="sourcesList"></div>
+      <div class="row" style="margin-top:8px;">
+        <button class="btn secondary small" id="resetAllBtn">Vaciar todos los datos y empezar de nuevo</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Subir archivo</h3>
+      <div class="dropzone" id="dropzone">
+        <div><strong>Arrastra tu CSV aquí</strong> o haz clic para seleccionarlo</div>
+        <div style="margin-top:6px; color:var(--text-soft);">Puedes cargar varios bancos: cada archivo se añade a los que ya tengas, no los sustituye.</div>
+        <input type="file" id="fileInput" accept=".csv,.txt" style="display:none;">
+      </div>
+      <div class="status" id="uploadStatus"></div>
+    </div>
+
+    <div class="card" id="mappingCard" style="display:none;">
+      <h3>Configurar columnas</h3>
+      <div class="row">
+        <label>Etiqueta de esta cuenta / banco
+          <input type="text" id="sourceLabel" style="width:200px;" placeholder="ej. ABANCA">
+        </label>
+      </div>
+      <div class="row">
+        <label>Fila donde empieza la cabecera
+          <input type="number" id="headerRowInput" min="1" style="width:80px;">
+        </label>
+        <label>Delimitador
+          <select id="delimiterSelect">
+            <option value=",">Coma ( , )</option>
+            <option value=";">Punto y coma ( ; )</option>
+            <option value="\t">Tabulador</option>
+          </select>
+        </label>
+        <button class="btn secondary small" id="reparseBtn">Releer archivo</button>
+      </div>
+      <div class="status" id="diagnosticStatus"></div>
+      <div class="row">
+        <label>Columna Fecha
+          <select id="colFecha"></select>
+        </label>
+        <label>Columna Concepto
+          <select id="colConcepto"></select>
+        </label>
+        <label>Columna Detalle / Tipo op. (opcional)
+          <select id="colDetalle"></select>
+        </label>
+      </div>
+      <p style="font-size:12.5px; color:var(--text-soft); margin:-4px 0 0;" id="detalleHint"></p>
+      <div class="row">
+        <label>Formato de importe
+          <select id="amountMode">
+            <option value="single">Una columna con signo (+/-)</option>
+            <option value="cargoabono">Dos columnas (Cargo y Abono)</option>
+          </select>
+        </label>
+        <label id="colImporteWrap">Columna Importe
+          <select id="colImporte"></select>
+        </label>
+        <label id="colCargoWrap" style="display:none;">Columna Cargo (gastos)
+          <select id="colCargo"></select>
+        </label>
+        <label id="colAbonoWrap" style="display:none;">Columna Abono (ingresos)
+          <select id="colAbono"></select>
+        </label>
+      </div>
+      <div class="status" id="importeColWarning"></div>
+      <p style="font-size:12.5px; color:var(--text-soft); margin:-4px 0 0;"><strong style="color:var(--primary); font-family:var(--mono); text-transform:uppercase; font-size:10.5px; letter-spacing:.04em;">Nota</strong> — El formato del importe (coma o punto decimal) se detecta automáticamente en cada valor, no hace falta indicarlo.</p>
+
+      <h3 style="margin-top:18px;">Vista previa</h3>
+      <p style="font-size:12.5px; color:var(--text-soft); margin-top:-8px;">Revisa que cada dato caiga en la columna correcta antes de procesar — es la comprobación más rápida contra un delimitador mal detectado.</p>
+      <div class="table-scroll">
+        <table class="data" id="previewTable"></table>
+      </div>
+
+      <div class="row" style="margin-top:16px;">
+        <button class="btn" id="processBtn">Añadir estos movimientos →</button>
+      </div>
+      <div class="status" id="processStatus"></div>
+    </div>
+  </section>
+
+  <!-- TAB 2: REGLAS -->
+  <section class="panel" id="tab-reglas">
+    <div class="card">
+      <h3>Reglas de categorización</h3>
+      <p style="font-size:12.5px; color:var(--text-soft); margin-top:-4px;">
+        Cada gasto se compara con las palabras clave (separadas por comas) de cada regla. Se usa la primera coincidencia encontrada dentro del concepto del movimiento (las palabras de 3 letras o menos, como "bar" o "atm", solo cuentan como palabra completa, no como parte de otra palabra). Si un gasto no coincide con ninguna regla, se comprueba también el importe: los gastos de 3,50 € o menos se clasifican por defecto como Alimentación → Desayuno / Café, ya que casi siempre son cafés o snacks. Lo que no coincida con nada de esto cae en "Otros / Sin clasificar".
+      </p>
+      <div class="rules-grid head">
+        <div>Categoría</div><div>Subcategoría</div><div>Palabras clave (separadas por coma)</div><div></div>
+      </div>
+      <div id="rulesContainer"></div>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn secondary small" id="addRuleBtn">+ Añadir regla</button>
+        <button class="btn small" id="applyRulesBtn">Aplicar reglas a movimientos cargados</button>
+        <button class="btn secondary small" id="exportRulesBtn">Exportar reglas (JSON)</button>
+        <button class="btn secondary small" id="importRulesBtn">Importar reglas (JSON)</button>
+        <input type="file" id="importRulesFile" accept=".json" style="display:none;">
+      </div>
+      <div class="status" id="rulesStatus"></div>
+    </div>
+
+    <div class="card">
+      <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2.1 21 6l-4 3.9"/><path d="M3 12v-2a4 4 0 0 1 4-4h14"/><path d="M7 21.9 3 18l4-3.9"/><path d="M21 12v2a4 4 0 0 1-4 4H3"/></svg> Traspasos entre tus cuentas</h3>
+      <p style="font-size:12.5px; color:var(--text-soft); margin-top:-4px;">
+        Si el concepto de un movimiento contiene alguna de estas palabras, se excluye directamente al cargar el CSV — en cualquier archivo, tenga o no columna Detalle. Añade aquí cualquier término propio de tu banco (por ejemplo, el nombre que le des a tu cuenta de ahorro).
+      </p>
+      <label style="width:100%;">Palabras clave (separadas por coma)
+        <input type="text" id="transferKeywordsInput" class="keywords" style="width:100%;">
+      </label>
+      <div class="row" style="margin-top:10px;">
+        <button class="btn small" id="saveTransferKeywordsBtn">Guardar</button>
+        <button class="btn secondary small" id="scanTransfersBtn">Buscar y quitar en lo ya cargado</button>
+      </div>
+      <div class="status" id="transferKeywordsStatus"></div>
+      <hr class="dashed">
+      <p style="font-size:12.5px; color:var(--text-soft); margin-bottom:0;">
+        Además, cualquier gasto sin clasificar cuyo importe sea redondo (euros exactos, múltiplo de 50 y de 100 € en adelante — como 100, 350 o 500 €) se marca en Movimientos con la etiqueta "posible traspaso" para que lo revises tú: no se excluye solo, por si en realidad es un gasto real que da la casualidad de ser una cifra redonda. Los reintegros de efectivo (y los movimientos con el nombre de un banco como "BBVA") se clasifican en la categoría "Efectivo" y cuentan como gasto real — si en tu caso algún banco concreto no significa "efectivo", quita esa palabra de la regla o edita la categoría a mano en Movimientos.
+      </p>
+    </div>
+  </section>
+
+  <!-- TAB RESUMEN -->
+  <section class="panel" id="tab-resumen">
+    <div id="resumenEmpty" class="card" style="text-align:center; color:var(--text-soft);">
+      Todavía no has cargado ningún movimiento. Ve a <strong>1 · Cargar CSV</strong> para empezar.
+    </div>
+    <div id="resumenContent" style="display:none;">
+      <div class="stats" id="resumenStats"></div>
+
+      <div id="outlierCard" class="card" style="display:none; border-color:var(--expense-soft); background:var(--expense-soft);">
+        <h3 style="color:var(--expense);"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--expense);"><path d="M10.6 3.5 1.8 19a1.6 1.6 0 0 0 1.4 2.4h17.6a1.6 1.6 0 0 0 1.4-2.4L13.4 3.5a1.6 1.6 0 0 0-2.8 0Z"/><path d="M12 9v5"/><path d="M12 17.3h.01"/></svg> Movimientos con importes inusuales</h3>
+        <p style="font-size:13px; color:var(--text); margin-top:-6px;">
+          Estos importes son mucho más altos que el resto de tus movimientos (o superan los 50.000 €), algo muy poco habitual en gastos o ingresos personales. Antes de fiarte de los totales, comprueba en <strong>Movimientos</strong> que se hayan leído bien desde el CSV — sobre todo si mezclas archivos de bancos distintos con formatos diferentes.
+        </p>
+        <div id="outlierList"></div>
+        <label style="flex-direction:row; align-items:center; gap:8px; margin-top:10px; font-weight:700; color:var(--text);">
+          <input type="checkbox" id="excludeOutliers" checked> Excluir estos importes de los totales y gráficas hasta que los revise
+        </label>
+      </div>
+
+      <div class="card">
+        <h3>Evolución mensual de gastos</h3>
+        <div id="monthlyChart"></div>
+      </div>
+
+      <div class="card">
+        <h3>Distribución por categoría (todo el histórico cargado)</h3>
+        <div id="categoryChart" style="display:flex; flex-wrap:wrap; gap:28px; align-items:center;"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 3: MOVIMIENTOS -->
+  <section class="panel" id="tab-movimientos">
+    <div class="stats" id="movStats"></div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between; margin-bottom:0;">
+        <h3 style="margin:0;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2.5"/><circle cx="12" cy="12" r="3"/><path d="M6 9v.01M18 15v.01"/></svg> Añadir gasto en efectivo</h3>
+        <button class="btn secondary small" id="toggleManualForm">+ Añadir manualmente</button>
+      </div>
+      <div id="manualFormWrap" style="display:none; margin-top:14px;">
+        <div class="row">
+          <label>Fecha
+            <input type="date" id="manualFecha">
+          </label>
+          <label style="flex:1; min-width:180px;">Concepto
+            <input type="text" id="manualConcepto" placeholder="ej. Mercadillo, propina, taxi...">
+          </label>
+          <label>Importe (€)
+            <input type="text" id="manualImporte" placeholder="ej. 12,50" style="width:110px;">
+          </label>
+          <label>Tipo
+            <select id="manualTipo">
+              <option value="gasto">Gasto</option>
+              <option value="ingreso">Ingreso</option>
+            </select>
+          </label>
+        </div>
+        <div class="row">
+          <button class="btn small" id="addManualBtn">Añadir movimiento</button>
+        </div>
+        <div class="status" id="manualStatus"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <label style="flex:1; min-width:200px;">Buscar por concepto
+          <input type="text" id="searchInput" placeholder="ej. mercadona, gimnasio...">
+        </label>
+        <label>Cuenta / banco
+          <select id="sourceFilter"><option value="">Todas</option></select>
+        </label>
+        <button class="btn secondary small" id="exportCsvBtn">Exportar clasificado (CSV)</button>
+      </div>
+      <div class="status" id="movExportStatus"></div>
+      <div class="table-scroll">
+        <table class="data" id="movTable"></table>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 4: SEMANAL -->
+  <section class="panel" id="tab-semanal">
+    <div class="row"><label>Semana <select id="weekSelect"></select></label></div>
+    <div id="weekReceipt"></div>
+  </section>
+
+  <!-- TAB 5: MENSUAL -->
+  <section class="panel" id="tab-mensual">
+    <div class="row"><label>Mes <select id="monthSelect"></select></label></div>
+    <div id="monthReceipt"></div>
+  </section>
+
+  <!-- TAB 6: ANUAL -->
+  <section class="panel" id="tab-anual">
+    <div class="row"><label>Año <select id="yearSelect"></select></label></div>
+    <div id="yearReceipt"></div>
+    <div class="card" id="yearMonthly" style="display:none;">
+      <h3>Desglose mes a mes</h3>
+      <div id="yearMonthlyBars"></div>
+    </div>
+  </section>
+
+  <!-- TAB EXPORTAR -->
+  <section class="panel" id="tab-exportar">
+    <div id="exportEmpty" class="card" style="text-align:center; color:var(--text-soft);">
+      Todavía no has cargado ningún movimiento. Ve a <strong>1 · Cargar CSV</strong> para empezar.
+    </div>
+    <div id="exportContent" style="display:none;">
+      <div class="card">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg> Excel</h3>
+        <p style="font-size:13px; color:var(--text-soft); margin-top:-6px;">
+          Descarga un único archivo .xlsx con 5 hojas: Movimientos, Por categoría (cada categoría/subcategoría con su total, % del total y la evolución mes a mes), Resumen semanal, Resumen mensual y Resumen anual. Se genera entero en tu navegador.
+        </p>
+        <button class="btn" id="exportExcelBtn">Descargar Excel (.xlsx)</button>
+        <div class="status" id="excelStatus"></div>
+      </div>
+
+      <div class="card">
+        <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg> Notion</h3>
+        <p style="font-size:13px; color:var(--text-soft); margin-top:-6px;">
+          Cada CSV se convierte en una base de datos independiente dentro de Notion. Van preparados para que su importador los lea bien a la primera: separados por comas, sin BOM, fechas en ISO (<code>2026-03-14</code>), importes con punto decimal y sin símbolo de moneda, y la primera columna pensada como título de página.
+        </p>
+        <div class="row" style="margin-bottom:8px;">
+          <button class="btn" id="notionAllBtn">Descargar los 5 CSV</button>
+        </div>
+        <div class="row">
+          <button class="btn secondary small" id="notionMovBtn">Movimientos</button>
+          <button class="btn secondary small" id="notionWeekBtn">Resumen semanal</button>
+          <button class="btn secondary small" id="notionMonthBtn">Resumen mensual</button>
+          <button class="btn secondary small" id="notionYearBtn">Resumen anual</button>
+          <button class="btn secondary small" id="notionCatBtn">Por categoría</button>
+        </div>
+        <div class="status" id="notionStatus"></div>
+
+        <details style="margin-top:14px; border-top:1px solid var(--border); padding-top:12px;">
+          <summary style="cursor:pointer; font-weight:600; font-size:13px; color:var(--primary);">Cómo importarlo y qué tipo dar a cada columna</summary>
+          <ol style="font-size:13px; color:var(--text-soft); line-height:1.7; padding-left:20px; margin-top:10px;">
+            <li>En Notion, abre la página donde quieras los datos y escribe <code>/csv</code> → <strong>Importar CSV</strong> (o menú <strong>···</strong> → Importar → CSV).</li>
+            <li>Notion crea la base de datos y adivina el tipo de cada columna. Repasa estas, que son las que suele dejar como texto:
+              <ul style="padding-left:18px; margin:6px 0;">
+                <li><strong>Fecha</strong>, <strong>Primer/Último movimiento</strong> → <em>Date</em></li>
+                <li>Todo lo que acaba en <strong>(€)</strong>, <strong>Peso (%)</strong> y <strong>Nº de movimientos</strong> → <em>Number</em></li>
+                <li><strong>Categoría</strong>, <strong>Subcategoría</strong>, <strong>Cuenta</strong>, <strong>Tipo</strong>, <strong>Revisar</strong>, <strong>Mes</strong>, <strong>Año</strong> → <em>Select</em> (no <em>Multi-select</em>: partiría los valores por las comas)</li>
+              </ul>
+            </li>
+            <li>En Movimientos, agrupa por <strong>Mes</strong> y filtra por <strong>Categoría</strong>. Las columnas de periodo llevan el año delante (<code>2026-03 Marzo</code>, <code>2026-W11</code>) precisamente para que ordenen bien: con «Marzo 2026» Notion ordenaría alfabéticamente y Abril saldría antes que Enero.</li>
+            <li>Usa la columna <strong>Revisar</strong> para filtrar de un vistazo los importes altos, los posibles traspasos entre tus cuentas y lo que quedó sin clasificar.</li>
+            <li>Los resúmenes vienen en formato largo — una fila por categoría en vez de una columna por categoría — porque en Notion agrupar y sumar es lo que funciona; una columna por categoría no se puede agrupar. Ninguno trae fila de TOTAL: los totales los pone Notion abajo con <em>Calculate → Sum</em>, y una fila de total falsearía esa suma.</li>
+          </ol>
+          <p style="font-size:12px; color:var(--text-soft); margin-bottom:0;">
+            Al reimportar el mismo CSV, Notion crea una base de datos nueva en vez de actualizar la anterior — no hay forma de evitarlo desde un CSV. Si vas a importar mes a mes, filtra antes por mes en <strong>3 · Movimientos</strong> o borra en Notion el rango que vas a reemplazar.
+          </p>
+        </details>
+
+        <p style="font-size:12px; color:var(--text-soft); margin-bottom:0; margin-top:12px;">
+          <strong style="color:var(--primary); font-family:var(--mono); text-transform:uppercase; font-size:10.5px; letter-spacing:.04em;">Nota</strong> — Un botón que suba los datos directamente a tu cuenta de Notion desde este archivo no es seguro de construir aquí (habría que guardar tu clave de acceso a Notion dentro del propio HTML, visible para cualquiera que lo abra) — por eso el CSV es la vía recomendada. Si prefieres que lo cree directamente en tu Notion ahora mismo, dímelo en el chat y lo hago desde ahí.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="priv"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg> Todo el procesamiento ocurre localmente en tu navegador. Ningún dato del CSV sale de este documento — los movimientos se guardan en el almacenamiento de este navegador, en tu equipo, para que no tengas que volver a subirlos. Puedes borrarlos cuando quieras desde <strong>1 · Cargar CSV</strong>.</footer>
+</div>
+
+<script>
+/* ===================== Estado global ===================== */
+const state = {
+  headers: [],
+  allRows: [],
+  headerRowIndex: 0,
+  delimiter: ',',
+  amountMode: 'single',
+  movimientos: [],
+  rules: [],
+  excludeOutliers: true
+};
+
+/* Iconos propios en vez de emoji: mismo trazo (1.8, redondeado) en todos,
+   para que la interfaz tenga un unico lenguaje visual y no el mosaico de
+   estilos que trae cada emoji segun el sistema operativo de quien la abra. */
+const ICON = {
+  warn: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 3.5 1.8 19a1.6 1.6 0 0 0 1.4 2.4h17.6a1.6 1.6 0 0 0 1.4-2.4L13.4 3.5a1.6 1.6 0 0 0-2.8 0Z"/><path d="M12 9v5"/><path d="M12 17.3h.01"/></svg>',
+  loop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2.1 21 6l-4 3.9"/><path d="M3 12v-2a4 4 0 0 1 4-4h14"/><path d="M7 21.9 3 18l4-3.9"/><path d="M21 12v2a4 4 0 0 1-4 4H3"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4.8c0-.4.4-.8.9-.8h4.2c.5 0 .9.4.9.8V7"/><path d="M6 7l1 13.2c0 .9.8 1.8 1.8 1.8h6.4c1 0 1.8-.9 1.8-1.8L18 7"/><path d="M10 11v6M14 11v6"/></svg>'
+};
+
+const DEFAULT_RULES = [
+  { categoria: 'Alimentación', subcategoria: 'Súper', palabras: 'mercadona, carrefour, lidl, dia s.a, eroski, alcampo, supermercado, condis, caprabo, aldi, ahorramas, consum, gadis, bon area, bonarea, bonpreu, esclat, froiz, coviran, ametller, super celler, supermercat' },
+  { categoria: 'Alimentación', subcategoria: 'Desayuno / Café', palabras: 'cafeteria, cafetería, starbucks, panaderia, panadería, cafe, obrador, pasteleria, pastelería, desayuno, coffee, vivari, granier, croissant, churreria, churrería, sapakara, maquinas vendi, vending' },
+  { categoria: 'Alimentación', subcategoria: 'Restaurante', palabras: 'restaurante, glovo, just eat, uber eats, telepizza, dominos, kebab, mcdonald, burger king, bar, cena, comida, almuerzo, rest., taparia, tapas, burger, burguesa, bottega, chiringuito, adegas, pulperia, pulpería, asador, marisqueria, marisquería, pizzeria, pizzería, vinoteca, cerveceria, cervecería' },
+  { categoria: 'Transporte', subcategoria: 'Combustible', palabras: 'repsol, cepsa, shell, gasolinera' },
+  { categoria: 'Transporte', subcategoria: 'Transporte público', palabras: 'renfe, metro, tmb, emt, fgc, atm, t mobilitat, mobilitat, rodalies, bicing, transports metropolitans' },
+  { categoria: 'Transporte', subcategoria: 'Taxi / Parking', palabras: 'uber, cabify, taxi, parking, peaje, bolt' },
+  { categoria: 'Transporte', subcategoria: 'Vuelos / Viajes', palabras: 'vuelo, iberia, vueling, ryanair, easyjet, air europa, aireuropa, latam, volotea, binter, booking.com, booking, skyscanner, aena, aeropuerto, transavia, wizz air, norwegian, airbnb' },
+  { categoria: 'Transporte', subcategoria: 'Coche / Taller', palabras: 'itv, taller, neumaticos, neumáticos, autodoc, feu vert, norauto, revision coche' },
+  { categoria: 'Vivienda', subcategoria: 'Alquiler / Hipoteca', palabras: 'alquiler, hipoteca, renta' },
+  { categoria: 'Vivienda', subcategoria: 'Suministros', palabras: 'endesa, iberdrola, naturgy, movistar, vodafone, orange, fibra, agua' },
+  { categoria: 'Vivienda', subcategoria: 'Comunidad / Tasas', palabras: 'comunidad de propietarios, ibi, tasa basuras' },
+  { categoria: 'Ocio', subcategoria: 'Suscripciones', palabras: 'netflix, spotify, hbo, disney, amazon prime, youtube premium, anthropic, claude sub, openai, chatgpt, github, notion.so, midjourney' },
+  { categoria: 'Ocio', subcategoria: 'Salidas', palabras: 'cine, concierto, teatro, discoteca, pub' },
+  { categoria: 'Ocio', subcategoria: 'Videojuegos', palabras: 'steam, playstation, xbox, nintendo, epic games' },
+  { categoria: 'Deporte', subcategoria: 'Gimnasio / Club', palabras: 'gimnasio, box, mma, grappling, crossfit, club deportivo' },
+  { categoria: 'Deporte', subcategoria: 'Material', palabras: 'decathlon, nike, adidas' },
+  { categoria: 'Salud', subcategoria: 'Farmacia', palabras: 'farmacia, farma., parafarmacia' },
+  { categoria: 'Salud', subcategoria: 'Médico', palabras: 'clinica, clínica, dentista, fisioterapia, medico, médico, optica, óptica' },
+  { categoria: 'Ropa y calzado', subcategoria: 'Tiendas de ropa', palabras: 'zara, h&m, primark, mango, pull&bear, bershka, stradivarius, springfield, zalando, north face' },
+  { categoria: 'Ropa y calzado', subcategoria: 'Calzado', palabras: 'deichmann, foot locker, calzados' },
+  { categoria: 'Tecnología', subcategoria: 'Electrónica', palabras: 'mediamarkt, media markt, pccomponentes, fnac, worten, apple store, apple.com, electron, informatica, informática' },
+  { categoria: 'Tecnología', subcategoria: 'Software / Apps', palabras: 'google play, app store, microsoft, adobe, icloud, google one' },
+  { categoria: 'Hogar', subcategoria: 'Muebles y menaje', palabras: 'ikea, leroy merlin, conforama, zara home, bricomart, bauhaus' },
+  { categoria: 'Hogar', subcategoria: 'Bricolaje / Ferretería', palabras: 'ferreteria, ferretería, bricolaje' },
+  { categoria: 'Cuidado personal', subcategoria: 'Peluquería / Estética', palabras: 'peluqueria, peluquería, barberia, barbería, estetica, estética' },
+  { categoria: 'Cuidado personal', subcategoria: 'Higiene y cosmética', palabras: 'primor, douglas, perfumeria, perfumería' },
+  { categoria: 'Seguros', subcategoria: 'Pólizas', palabras: 'mapfre, mutua madrileña, linea directa, línea directa, allianz, axa, seguros, generali' },
+  { categoria: 'Banco y comisiones', subcategoria: 'Comisiones', palabras: 'comision mantenimiento, comisión mantenimiento, comision tarjeta, comisión tarjeta, cuota tarjeta, com.efect, comision efectivo, comisión efectivo' },
+  { categoria: 'Efectivo', subcategoria: 'Reintegro cajero', palabras: 'reintegro, cajero automatico, disposicion efectivo, disposición efectivo, retirada efectivo, bbva, b.b.v.a' },
+  { categoria: 'Educación', subcategoria: 'Formación', palabras: 'udemy, coursera, matricula, matrícula, universidad' },
+  { categoria: 'Educación', subcategoria: 'Libros', palabras: 'libreria, librería, casa del libro' },
+  { categoria: 'Regalos', subcategoria: 'Regalos', palabras: 'regalo, floristeria, floristería' },
+  { categoria: 'Mascotas', subcategoria: 'Veterinario y tienda', palabras: 'veterinario, kiwoko, tiendanimal' },
+  { categoria: 'Hobbies', subcategoria: '3D / Maker', palabras: 'filamento, impresora 3d, prusa, creality, maker' },
+  { categoria: 'Compras', subcategoria: 'Compras online', palabras: 'www.amazon, amazon*, aliexpress, ebay, shein, temu, miravia, wallapop, etsy' },
+  { categoria: 'Compras', subcategoria: 'Bazar / Variedades', palabras: 'bazar, tiger, flying tiger, casa china, todo a 100' },
+  { categoria: 'Ocio', subcategoria: 'Estanco y tabaco', palabras: 'estanco, tabacos, expendeduria, expendeduría' },
+];
+state.rules = DEFAULT_RULES.map(r => ({ ...r }));
+
+// Palabras que casi siempre indican un traspaso entre tus propias cuentas (no un gasto real).
+// Se excluyen SIEMPRE, en cualquier archivo, tengan o no columna Detalle/TPV.
+const DEFAULT_TRANSFER_KEYWORDS = [
+  'b100', 'traspaso', 'trasvase', 'off to save', 'move to safe',
+  'transferencia interna', 'transferencia propia', 'hucha',
+  'ahorro automatico', 'redondeo', 'movimiento entre cuentas'
+];
+state.transferKeywords = [...DEFAULT_TRANSFER_KEYWORDS];
+
+/* ===================== Utilidades ===================== */
+function normalize(str){
+  return (str || '').toString().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+}
+function fmtEUR(n){
+  return n.toLocaleString('es-ES', { minimumFractionDigits:2, maximumFractionDigits:2 }) + ' €';
+}
+function fmtFecha(d){
+  return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;
+}
+
+/* ===================== CSV parsing ===================== */
+function detectDelimiter(text){
+  const sampleText = text.split(/\r\n|\n/).slice(0, 40).join('\n');
+  const candidates = [';', ',', '\t'];
+  let best = null;
+  candidates.forEach(delim => {
+    const rows = parseCSVText(sampleText, delim).filter(r => r.length > 0);
+    if (!rows.length) return;
+    const counts = {};
+    rows.forEach(r => { counts[r.length] = (counts[r.length]||0) + 1; });
+    const [modeValStr, modeCount] = Object.entries(counts).sort((a,b)=>b[1]-a[1])[0];
+    const modeVal = +modeValStr;
+    const consistency = modeCount / rows.length;
+    // Preferimos el delimitador que produce MÁS columnas de forma CONSISTENTE:
+    // así evitamos que una coma decimal sin comillas se confunda con el separador de campos.
+    const score = modeVal >= 2 ? consistency * modeVal : 0;
+    if (!best || score > best.score) best = { delim, score, modeVal, consistency, rows: rows.length };
+  });
+  return best ? best.delim : ',';
+}
+function parseCSVText(text, delimiter){
+  const rows = []; let row = []; let field = ''; let inQuotes = false;
+  const len = text.length;
+  for (let i=0; i<len; i++){
+    const ch = text[i];
+    if (inQuotes){
+      if (ch === '"'){ if (text[i+1] === '"'){ field += '"'; i++; } else { inQuotes = false; } }
+      else field += ch;
+    } else {
+      if (ch === '"') inQuotes = true;
+      else if (ch === delimiter){ row.push(field); field=''; }
+      else if (ch === '\r'){ /* ignore */ }
+      else if (ch === '\n'){ row.push(field); field=''; rows.push(row); row=[]; }
+      else field += ch;
+    }
+  }
+  if (field.length>0 || row.length>0){ row.push(field); rows.push(row); }
+  return rows.filter(r => r.length>1 || (r.length===1 && r[0].trim()!==''));
+}
+function guessHeaderRow(rows){
+  const candidates = ['fecha','concepto','descripcion','descripción','importe','cantidad','date','amount','valor','cargo','abono'];
+  for (let i=0; i<Math.min(rows.length,15); i++){
+    const norm = rows[i].map(normalize);
+    const hits = norm.filter(c => candidates.some(cand => c.includes(cand))).length;
+    if (hits >= 2) return i;
+  }
+  return 0;
+}
+function guessColumn(headers, candidates, excludeSubstrings){
+  const norm = headers.map(normalize);
+  for (const cand of candidates){
+    const idx = norm.findIndex(h => h.includes(cand) && !(excludeSubstrings||[]).some(ex => h.includes(ex)));
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+/* ===================== Parsing fecha / importe ===================== */
+function parseFechaStr(str){
+  if (!str) return null;
+  str = str.trim();
+  let m = str.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (m){ let [,d,mo,y] = m; if (y.length===2) y = '20'+y; const dt = new Date(Number(y), Number(mo)-1, Number(d)); if (!isNaN(dt.getTime())) return dt; }
+  m = str.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})$/);
+  if (m){ const [,y,mo,d] = m; const dt = new Date(Number(y), Number(mo)-1, Number(d)); if (!isNaN(dt.getTime())) return dt; }
+  const fb = new Date(str);
+  if (!isNaN(fb.getTime())) return fb;
+  return null;
+}
+function parseImporteStr(str){
+  if (str === undefined || str === null) return NaN;
+  let s = str.toString().trim();
+  if (s === '') return NaN;
+  s = s.replace(/[€$\s]/g,'').replace(/EUR/gi,'');
+  let negative = false;
+  if (/^\(.*\)$/.test(s)){ negative = true; s = s.slice(1,-1); }
+  if (s.startsWith('-')){ negative = true; s = s.slice(1); }
+  if (s.startsWith('+')){ s = s.slice(1); }
+
+  // Detecta automáticamente si el separador decimal es la coma o el punto, valor a valor.
+  // Además, se queda con el número entero hasta el separador decimal y como mucho 2 dígitos
+  // después: algunos pagos con tarjeta llegan con decimales de sobra (p.ej. "45,201234") y eso
+  // es lo que se estaba leyendo mal — se interpretaba como separador de miles y disparaba el importe.
+  const truncar2 = (intPart, fracPart) => {
+    intPart = intPart.replace(/[.,]/g, '') || '0';
+    fracPart = fracPart.replace(/[^\d]/g, '').slice(0, 2);
+    return intPart + '.' + (fracPart || '00');
+  };
+  const hasComma = s.includes(',');
+  const hasDot = s.includes('.');
+  if (hasComma && hasDot){
+    const lastComma = s.lastIndexOf(',');
+    const lastDot = s.lastIndexOf('.');
+    s = lastComma > lastDot
+      ? truncar2(s.slice(0, lastComma), s.slice(lastComma+1))
+      : truncar2(s.slice(0, lastDot), s.slice(lastDot+1));
+  } else if (hasComma){
+    const parts = s.split(',');
+    const fracLen = parts[parts.length-1].length;
+    // 1-2 dígitos: es el decimal. 4+: también es el decimal, con dígitos de sobra que se descartan.
+    // Exactamente 3 dígitos se trata como separador de miles (grupo estándar europeo, p.ej. "45.678").
+    s = (parts.length === 2 && fracLen !== 3) ? truncar2(parts[0], parts[1]) : parts.join('');
+  } else if (hasDot){
+    const parts = s.split('.');
+    const fracLen = parts[parts.length-1].length;
+    s = (parts.length === 2 && fracLen !== 3) ? truncar2(parts[0], parts[1]) : parts.join('');
+  }
+  let n = parseFloat(s);
+  if (isNaN(n)) return NaN;
+  if (negative) n = -Math.abs(n);
+  return n;
+}
+
+/* ===================== Clasificación ===================== */
+function matchesKeyword(norm, p){
+  // Palabras clave muy cortas (3 letras o menos) se comparan como palabra completa, no como
+  // subcadena: si no, "bar" haría match dentro de "Barcelona", "atm" dentro de otra palabra, etc.
+  if (p.length <= 3){
+    const re = new RegExp('(^|[^a-z0-9])' + p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&') + '($|[^a-z0-9])');
+    return re.test(norm);
+  }
+  return norm.includes(p);
+}
+function classify(concepto, importe, rules){
+  const norm = normalize(concepto);
+  for (const rule of rules){
+    const palabras = (rule.palabras||'').split(',').map(p=>normalize(p).trim()).filter(Boolean);
+    for (const p of palabras){ if (matchesKeyword(norm, p)) return { categoria: rule.categoria, subcategoria: rule.subcategoria }; }
+  }
+  // Un gasto sin clasificar y muy pequeño (café, snack, kiosco...) casi seguro es alimentación
+  // menuda, no una compra de súper — mejor ese valor por defecto que "Otros".
+  if (typeof importe === 'number' && !isNaN(importe) && importe < 0 && Math.abs(importe) <= 3.5){
+    return { categoria: 'Alimentación', subcategoria: 'Desayuno / Café' };
+  }
+  return { categoria: 'Otros', subcategoria: 'Sin clasificar' };
+}
+function reclassifyAll(){
+  state.movimientos.forEach(mov => {
+    if (!mov.manual){ const c = classify(mov.concepto, mov.importe, state.rules); mov.categoria = c.categoria; mov.subcategoria = c.subcategoria; }
+  });
+}
+
+function median(arr){
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a,b)=>a-b);
+  const mid = Math.floor(s.length/2);
+  return s.length % 2 ? s[mid] : (s[mid-1]+s[mid])/2;
+}
+function flagOutliers(movs){
+  const ABS_CAP = 50000; // un movimiento personal por encima de esto es sospechoso incluso sin más datos para comparar
+  const gastos = movs.filter(m => m.importe < 0).map(m => Math.abs(m.importe));
+  const ingresos = movs.filter(m => m.importe > 0).map(m => m.importe);
+  const medGastos = gastos.length >= 5 ? median(gastos) : null;
+  const medIngresos = ingresos.length >= 3 ? median(ingresos) : null;
+  movs.forEach(m => {
+    if (!m.importe || isNaN(m.importe)){ m.outlier = false; return; }
+    const abs = Math.abs(m.importe);
+    let flagged = abs > ABS_CAP;
+    if (!flagged && m.importe < 0 && medGastos !== null) flagged = abs > Math.max(1000, medGastos * 15);
+    if (!flagged && m.importe > 0 && medIngresos !== null) flagged = abs > Math.max(3000, medIngresos * 15);
+    m.outlier = flagged;
+  });
+}
+
+function isTraspasoInterno(concepto, keywords){
+  const norm = normalize(concepto);
+  return (keywords||[]).some(kw => kw && matchesKeyword(norm, normalize(kw)));
+}
+function isRoundAmount(n){
+  // "Redondo" = euros exactos (sin céntimos), múltiplo de 50 y al menos 100 € — patrón típico
+  // de traspasos entre cuentas propias (100, 350, 500...). Se sube el umbral respecto a antes
+  // (antes bastaba con múltiplo de 25 desde 25 €) porque cualquier gasto normal con precio
+  // redondo — una cena, un regalo, una entrada — disparaba el aviso sin ser un traspaso.
+  const cents = Math.round(n * 100);
+  return cents >= 10000 && cents % 100 === 0 && (cents / 100) % 50 === 0;
+}
+function flagPosibleTraspasos(movs){
+  movs.forEach(m => {
+    m.posibleTraspaso = m.importe < 0
+      && m.categoria === 'Otros' && m.subcategoria === 'Sin clasificar'
+      && isRoundAmount(Math.abs(m.importe));
+  });
+}
+function flagAll(movs){
+  flagOutliers(movs);
+  flagPosibleTraspasos(movs);
+}
+
+/* ===================== Agregaciones ===================== */
+function isoWeekKey(date){
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = (d.getUTCDay()+6)%7;
+  d.setUTCDate(d.getUTCDate()-dayNum+3);
+  const firstThursday = new Date(Date.UTC(d.getUTCFullYear(),0,4));
+  const weekNum = 1 + Math.round(((d-firstThursday)/86400000 - 3 + ((firstThursday.getUTCDay()+6)%7))/7);
+  return `${d.getUTCFullYear()}-W${String(weekNum).padStart(2,'0')}`;
+}
+function weekRangeLabel(date){
+  const day = (date.getDay()+6)%7;
+  const monday = new Date(date); monday.setDate(date.getDate()-day);
+  const sunday = new Date(monday); sunday.setDate(monday.getDate()+6);
+  const f = d => `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}`;
+  return `${f(monday)} – ${f(sunday)}`;
+}
+const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+function monthKey(date){ return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}`; }
+function yearKey(date){ return `${date.getFullYear()}`; }
+
+function aggregate(movs, keyFn){
+  const groups = {};
+  movs.forEach(m => {
+    if (!m.fecha || isNaN(m.importe) || m.importe >= 0) return;
+    if (state.excludeOutliers && m.outlier) return;
+    const key = keyFn(m.fecha);
+    if (!groups[key]) groups[key] = { total:0, porCategoria:{} };
+    const amt = Math.abs(m.importe);
+    groups[key].total += amt;
+    const cat = m.categoria || 'Otros';
+    const sub = m.subcategoria || 'Sin subcategoría';
+    if (!groups[key].porCategoria[cat]) groups[key].porCategoria[cat] = { total:0, sub:{} };
+    groups[key].porCategoria[cat].total += amt;
+    groups[key].porCategoria[cat].sub[sub] = (groups[key].porCategoria[cat].sub[sub]||0) + amt;
+  });
+  return groups;
+}
+
+/* ===================== Tabs ===================== */
+document.querySelectorAll('nav.tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-'+btn.dataset.tab).classList.add('active');
+    if (btn.dataset.tab === 'semanal') renderWeek();
+    if (btn.dataset.tab === 'mensual') renderMonth();
+    if (btn.dataset.tab === 'anual') renderYear();
+    if (btn.dataset.tab === 'movimientos') renderMovimientos();
+    if (btn.dataset.tab === 'reglas') renderRules();
+    if (btn.dataset.tab === 'resumen') renderResumen();
+    if (btn.dataset.tab === 'exportar') renderExportar();
+  });
+});
+
+/* ===================== TAB 1: Carga de CSV ===================== */
+const dropzone = document.getElementById('dropzone');
+const fileInput = document.getElementById('fileInput');
+dropzone.addEventListener('click', () => fileInput.click());
+dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('drag'); });
+dropzone.addEventListener('dragleave', () => dropzone.classList.remove('drag'));
+dropzone.addEventListener('drop', e => {
+  e.preventDefault(); dropzone.classList.remove('drag');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) handleFile(fileInput.files[0]); });
+
+let rawText = '';
+let currentFileName = '';
+function handleFile(file){
+  const status = document.getElementById('uploadStatus');
+  status.textContent = 'Leyendo ' + file.name + '...';
+  status.className = 'status';
+  currentFileName = file.name.replace(/\.(csv|txt)$/i, '');
+  const reader = new FileReader();
+  reader.onload = e => {
+    rawText = e.target.result;
+    state.delimiter = detectDelimiter(rawText);
+    parseAndShowPreview();
+    document.getElementById('sourceLabel').value = currentFileName;
+    status.textContent = 'Archivo cargado: ' + file.name;
+    status.className = 'status ok';
+  };
+  reader.onerror = () => { status.textContent = 'No se pudo leer el archivo.'; status.className = 'status err'; };
+  reader.readAsText(file, 'UTF-8');
+}
+
+function parseAndShowPreview(){
+  const rows = parseCSVText(rawText, state.delimiter);
+  state.allRows = rows;
+  state.headerRowIndex = guessHeaderRow(rows);
+  document.getElementById('headerRowInput').value = state.headerRowIndex + 1;
+  document.getElementById('delimiterSelect').value = state.delimiter === '\t' ? '\t' : state.delimiter;
+  buildColumnSelectors();
+  renderPreviewTable();
+  showColumnDiagnostic();
+  checkImporteColumnSanity();
+  document.getElementById('mappingCard').style.display = 'block';
+}
+
+function showColumnDiagnostic(){
+  const headers = state.headers;
+  const dataRows = state.allRows.slice(state.headerRowIndex+1);
+  const expected = headers.length;
+  const mismatched = dataRows.filter(r => r.length !== expected).length;
+  const el = document.getElementById('diagnosticStatus');
+  if (!dataRows.length){
+    el.textContent = ''; return;
+  }
+  if (mismatched === 0){
+    el.textContent = `Las ${dataRows.length} filas tienen las ${expected} columnas esperadas.`;
+    el.className = 'status ok';
+  } else {
+    const pct = Math.round((mismatched/dataRows.length)*100);
+    el.textContent = `${mismatched} de ${dataRows.length} filas (${pct}%) no tienen las ${expected} columnas esperadas. El delimitador puede ser incorrecto — prueba a cambiarlo arriba y pulsa "Releer archivo".`;
+    el.className = pct > 15 ? 'status err' : 'status';
+  }
+}
+
+function buildColumnSelectors(){
+  const headers = state.allRows[state.headerRowIndex] || [];
+  state.headers = headers;
+  const fillSelect = (id, guesses, exclude, allowNone) => {
+    const sel = document.getElementById(id);
+    let opts = allowNone ? `<option value="-1">Ninguna</option>` : '';
+    opts += headers.map((h,i) => `<option value="${i}">${h || '(columna '+(i+1)+')'}</option>`).join('');
+    sel.innerHTML = opts;
+    const g = guessColumn(headers, guesses, exclude);
+    if (g !== -1) sel.value = g;
+    else if (allowNone) sel.value = '-1';
+  };
+  fillSelect('colFecha', ['fecha','date']);
+  fillSelect('colConcepto', ['concepto','descripcion','descripción','detalle']);
+  // "valor" se excluye adrede: en banca española "Fecha Valor" es una fecha, no el importe.
+  // "saldo" también se excluye: es el saldo de la cuenta tras el movimiento, no el importe del movimiento.
+  fillSelect('colImporte', ['importe','cantidad','amount'], ['fecha','saldo']);
+  fillSelect('colCargo', ['cargo','debe','debito','débito'], ['fecha','saldo']);
+  fillSelect('colAbono', ['abono','haber','credito','crédito'], ['fecha','saldo']);
+  fillSelect('colDetalle', ['detalle','tipo de operacion','tipo operacion','tipo op'], [], true);
+
+  const hint = document.getElementById('detalleHint');
+  if (document.getElementById('colDetalle').value !== '-1'){
+    hint.textContent = 'Se ha encontrado una columna de detalle. Solo se contarán como movimientos los que tengan "TPV" ahí (pagos con tarjeta) — el resto (traspasos internos, etc.) se excluirá automáticamente.';
+  } else {
+    hint.textContent = '';
+  }
+}
+
+function renderPreviewTable(){
+  const headers = state.headers;
+  const dataRows = state.allRows.slice(state.headerRowIndex+1, state.headerRowIndex+9);
+  let html = '<thead><tr>' + headers.map(h=>`<th>${h||''}</th>`).join('') + '</tr></thead><tbody>';
+  dataRows.forEach(r => { html += '<tr>' + headers.map((_,i)=>`<td>${r[i]!==undefined?r[i]:''}</td>`).join('') + '</tr>'; });
+  html += '</tbody>';
+  document.getElementById('previewTable').innerHTML = html;
+}
+
+document.getElementById('reparseBtn').addEventListener('click', () => {
+  state.headerRowIndex = Math.max(0, parseInt(document.getElementById('headerRowInput').value,10)-1 || 0);
+  const d = document.getElementById('delimiterSelect').value;
+  state.delimiter = d;
+  state.allRows = parseCSVText(rawText, d);
+  buildColumnSelectors();
+  renderPreviewTable();
+  showColumnDiagnostic();
+  checkImporteColumnSanity();
+});
+
+document.getElementById('amountMode').addEventListener('change', e => {
+  state.amountMode = e.target.value;
+  const single = state.amountMode === 'single';
+  document.getElementById('colImporteWrap').style.display = single ? '' : 'none';
+  document.getElementById('colCargoWrap').style.display = single ? 'none' : '';
+  document.getElementById('colAbonoWrap').style.display = single ? 'none' : '';
+  checkImporteColumnSanity();
+});
+
+function checkImporteColumnSanity(){
+  const el = document.getElementById('importeColWarning');
+  const headers = state.headers || [];
+  const idsToCheck = state.amountMode === 'single' ? ['colImporte'] : ['colCargo','colAbono'];
+  const suspicious = idsToCheck
+    .map(id => headers[parseInt(document.getElementById(id).value,10)] || '')
+    .filter(h => normalize(h).includes('saldo'));
+  if (suspicious.length){
+    el.textContent = `La columna "${suspicious[0]}" parece ser el SALDO de la cuenta (el dinero que queda), no el importe de cada movimiento. Cambia la selección arriba.`;
+    el.className = 'status err';
+  } else {
+    el.textContent = '';
+    el.className = 'status';
+  }
+}
+['colImporte','colCargo','colAbono'].forEach(id => {
+  document.getElementById(id).addEventListener('change', checkImporteColumnSanity);
+});
+document.getElementById('colDetalle').addEventListener('change', () => {
+  const hint = document.getElementById('detalleHint');
+  if (document.getElementById('colDetalle').value !== '-1'){
+    hint.textContent = 'Solo se contarán como movimientos los que tengan "TPV" en esa columna (pagos con tarjeta) — el resto (traspasos internos, etc.) se excluirá automáticamente.';
+  } else {
+    hint.textContent = '';
+  }
+});
+
+document.getElementById('processBtn').addEventListener('click', () => {
+  const status = document.getElementById('processStatus');
+  const colFecha = parseInt(document.getElementById('colFecha').value,10);
+  const colConcepto = parseInt(document.getElementById('colConcepto').value,10);
+  const colDetalle = parseInt(document.getElementById('colDetalle').value,10); // -1 = no hay columna / no filtrar
+  const dataRows = state.allRows.slice(state.headerRowIndex+1);
+  const fuente = (document.getElementById('sourceLabel').value || currentFileName || 'Sin nombre').trim();
+
+  let nuevos = [];
+  let descartadas = [];
+  let excluidas = [];
+
+  dataRows.forEach(r => {
+    if (!r || r.every(c => (c||'').trim()==='')) return;
+    const fechaStr = r[colFecha];
+    const concepto = r[colConcepto] || '(sin concepto)';
+
+    if (isTraspasoInterno(concepto, state.transferKeywords)){
+      excluidas.push({ fechaRaw: fechaStr, concepto, detalle: 'traspaso interno (palabra clave)' });
+      return; // traspaso entre tus propias cuentas: se excluye en cualquier archivo, tenga o no columna Detalle
+    }
+
+    if (colDetalle !== -1){
+      const detalleRaw = r[colDetalle] || '';
+      if (!normalize(detalleRaw).includes('tpv')){
+        excluidas.push({ fechaRaw: fechaStr, concepto, detalle: detalleRaw });
+        return; // traspaso interno u otra operación que no es un pago con tarjeta: no se cuenta
+      }
+    }
+
+    const fecha = parseFechaStr(fechaStr);
+    let importe, importeRaw;
+    if (state.amountMode === 'single'){
+      const colImporte = parseInt(document.getElementById('colImporte').value,10);
+      importeRaw = r[colImporte];
+      importe = parseImporteStr(importeRaw);
+    } else {
+      const colCargo = parseInt(document.getElementById('colCargo').value,10);
+      const colAbono = parseInt(document.getElementById('colAbono').value,10);
+      const cargo = parseImporteStr(r[colCargo]);
+      const abono = parseImporteStr(r[colAbono]);
+      importeRaw = `cargo="${r[colCargo]}" abono="${r[colAbono]}"`;
+      if (!isNaN(cargo) && cargo !== 0) importe = -Math.abs(cargo);
+      else if (!isNaN(abono) && abono !== 0) importe = Math.abs(abono);
+      else importe = NaN;
+    }
+    if (!fecha || isNaN(importe)) {
+      let motivo = !fecha && isNaN(importe) ? 'fecha e importe no reconocidos'
+        : !fecha ? 'fecha no reconocida' : 'importe no reconocido';
+      descartadas.push({ fechaRaw: fechaStr, concepto, importeRaw, motivo });
+      return;
+    }
+    const cls = classify(concepto, importe, state.rules);
+    nuevos.push({ fecha, concepto: concepto.trim(), importe, categoria: cls.categoria, subcategoria: cls.subcategoria, manual: false, fuente });
+  });
+
+  const { aAnadir, duplicados } = separarDuplicados(nuevos);
+  state.movimientos = state.movimientos.concat(aAnadir);
+  flagAll(state.movimientos);
+  persistir();
+
+  const colImporteNombre = state.amountMode === 'single'
+    ? (state.headers[parseInt(document.getElementById('colImporte').value,10)] || '?')
+    : `${state.headers[parseInt(document.getElementById('colCargo').value,10)]||'?'} / ${state.headers[parseInt(document.getElementById('colAbono').value,10)]||'?'}`;
+
+  let msg = `Añadidos ${aAnadir.length} movimientos de "${fuente}". Columna de importe usada: "${colImporteNombre}".`;
+  if (duplicados){
+    msg += `\n\n${duplicados} movimiento(s) ya estaban guardados y no se han vuelto a añadir.`;
+  }
+  if (excluidas.length){
+    msg += `\n\n→ ${excluidas.length} movimiento(s) excluido(s) por parecer traspasos entre tus cuentas (por palabra clave, o por no ser un pago TPV en el archivo que tiene esa columna).`;
+  }
+  if (descartadas.length){
+    msg += `\n\n${descartadas.length} fila(s) descartada(s) — revísalas:\n`;
+    msg += descartadas.slice(0, 20).map(d => `  · ${d.fechaRaw || '(sin fecha)'} · ${d.concepto} · valor leído: ${JSON.stringify(d.importeRaw)} · motivo: ${d.motivo}`).join('\n');
+    if (descartadas.length > 20) msg += `\n  … y ${descartadas.length-20} más.`;
+  }
+  status.textContent = msg;
+  status.className = descartadas.length ? 'status err' : 'status ok';
+
+  // Deja la zona de carga lista para el siguiente banco, sin perder lo ya procesado
+  document.getElementById('fileInput').value = '';
+  rawText = '';
+  renderSources();
+  renderMovimientos();
+  populatePeriodSelectors();
+  renderResumen();
+
+  if (descartadas.length){
+    // Si algo se descartó, nos quedamos aquí para que puedas revisar el diagnóstico junto a la vista previa
+    document.getElementById('mappingCard').style.display = 'block';
+  } else {
+    document.getElementById('mappingCard').style.display = 'none';
+    document.querySelector('nav.tabs button[data-tab="resumen"]').click();
+  }
+});
+
+function renderSources(){
+  const card = document.getElementById('sourcesCard');
+  const list = document.getElementById('sourcesList');
+  if (!state.movimientos.length){ card.style.display = 'none'; return; }
+  card.style.display = 'block';
+  const porFuente = {};
+  state.movimientos.forEach(m => {
+    const f = m.fuente || 'Sin nombre';
+    if (!porFuente[f]) porFuente[f] = { count:0, gasto:0 };
+    porFuente[f].count++;
+    if (m.importe < 0) porFuente[f].gasto += Math.abs(m.importe);
+  });
+  list.innerHTML = Object.entries(porFuente).map(([fuente, d]) => `
+    <div class="row" style="justify-content:space-between; background:var(--card-alt); border:1px solid var(--border); border-radius:10px; padding:10px 14px; margin-bottom:8px;">
+      <div><strong>${fuente}</strong> · ${d.count} movimientos · ${fmtEUR(d.gasto)} en gastos</div>
+      <button class="btn danger small" data-source="${fuente}">Quitar esta cuenta</button>
+    </div>
+  `).join('');
+  list.querySelectorAll('button[data-source]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const f = btn.dataset.source;
+      state.movimientos = state.movimientos.filter(m => (m.fuente||'Sin nombre') !== f);
+      flagAll(state.movimientos);
+      persistir();
+      renderSources();
+      renderMovimientos();
+      populatePeriodSelectors();
+      renderResumen();
+    });
+  });
+}
+
+/* ===================== Añadir movimiento manual (efectivo) ===================== */
+document.getElementById('toggleManualForm').addEventListener('click', () => {
+  const wrap = document.getElementById('manualFormWrap');
+  const btn = document.getElementById('toggleManualForm');
+  const opening = wrap.style.display === 'none';
+  wrap.style.display = opening ? 'block' : 'none';
+  btn.textContent = opening ? '– Ocultar' : '+ Añadir manualmente';
+  if (opening && !document.getElementById('manualFecha').value){
+    document.getElementById('manualFecha').value = new Date().toISOString().slice(0,10);
+  }
+});
+
+document.getElementById('addManualBtn').addEventListener('click', () => {
+  const status = document.getElementById('manualStatus');
+  const fechaStr = document.getElementById('manualFecha').value;
+  const concepto = document.getElementById('manualConcepto').value.trim();
+  const importeStr = document.getElementById('manualImporte').value.trim();
+  const tipo = document.getElementById('manualTipo').value;
+
+  if (!fechaStr || !concepto || !importeStr){
+    status.textContent = 'Rellena fecha, concepto e importe.';
+    status.className = 'status err';
+    return;
+  }
+  const importeAbs = Math.abs(parseImporteStr(importeStr));
+  if (isNaN(importeAbs) || importeAbs === 0){
+    status.textContent = 'No se reconoce ese importe. Escríbelo así: 12,50';
+    status.className = 'status err';
+    return;
+  }
+  const [y, mo, d] = fechaStr.split('-').map(Number);
+  const fecha = new Date(y, mo-1, d);
+  const importe = tipo === 'gasto' ? -importeAbs : importeAbs;
+  const cls = classify(concepto, importe, state.rules);
+
+  state.movimientos.push({
+    fecha, concepto, importe,
+    categoria: cls.categoria, subcategoria: cls.subcategoria,
+    manual: false, fuente: 'Efectivo'
+  });
+  flagAll(state.movimientos);
+  persistir();
+
+  status.textContent = `Añadido: ${fmtFecha(fecha)} · ${concepto} · ${fmtEUR(importe)}`;
+  status.className = 'status ok';
+  document.getElementById('manualConcepto').value = '';
+  document.getElementById('manualImporte').value = '';
+
+  renderSources();
+  renderMovimientos();
+  populatePeriodSelectors();
+  renderResumen();
+});
+
+document.getElementById('resetAllBtn').addEventListener('click', () => {
+  if (!confirm('¿Vaciar todos los movimientos cargados? Esta acción no se puede deshacer.')) return;
+  state.movimientos = [];
+  persistir();
+  renderSources();
+  renderMovimientos();
+  populatePeriodSelectors();
+  renderResumen();
+});
+
+document.getElementById('excludeOutliers').addEventListener('change', e => {
+  state.excludeOutliers = e.target.checked;
+  persistir();
+  populatePeriodSelectors();
+  renderResumen();
+  renderWeek();
+  renderMonth();
+  renderYear();
+});
+
+/* ===================== TAB 2: Reglas ===================== */
+function renderRules(){
+  const container = document.getElementById('rulesContainer');
+  container.innerHTML = '';
+  state.rules.forEach((rule, idx) => {
+    const row = document.createElement('div');
+    row.className = 'rules-grid';
+    row.innerHTML = `
+      <input type="text" data-idx="${idx}" data-field="categoria" value="${rule.categoria}">
+      <input type="text" data-idx="${idx}" data-field="subcategoria" value="${rule.subcategoria}">
+      <input type="text" class="keywords" data-idx="${idx}" data-field="palabras" value="${rule.palabras}">
+      <button class="btn danger small" data-idx="${idx}" data-action="del">✕</button>
+    `;
+    container.appendChild(row);
+  });
+  container.querySelectorAll('input').forEach(inp => {
+    inp.addEventListener('input', e => {
+      const idx = +e.target.dataset.idx; const field = e.target.dataset.field;
+      state.rules[idx][field] = e.target.value;
+      persistir();
+    });
+  });
+  container.querySelectorAll('button[data-action="del"]').forEach(b => {
+    b.addEventListener('click', e => {
+      const idx = +e.target.dataset.idx;
+      state.rules.splice(idx,1);
+      persistir();
+      renderRules();
+    });
+  });
+  document.getElementById('transferKeywordsInput').value = state.transferKeywords.join(', ');
+}
+document.getElementById('addRuleBtn').addEventListener('click', () => {
+  state.rules.push({ categoria:'Otros', subcategoria:'', palabras:'' });
+  persistir();
+  renderRules();
+});
+document.getElementById('applyRulesBtn').addEventListener('click', () => {
+  reclassifyAll();
+  persistir();
+  renderMovimientos();
+  populatePeriodSelectors();
+  renderResumen();
+  const status = document.getElementById('rulesStatus');
+  status.textContent = 'Reglas aplicadas a ' + state.movimientos.length + ' movimientos.';
+  status.className = 'status ok';
+});
+document.getElementById('exportRulesBtn').addEventListener('click', async () => {
+  const status = document.getElementById('rulesStatus');
+  const r = await guardarArchivo({
+    nombreBase: 'reglas-gastos',
+    extension: 'json',
+    contenido: JSON.stringify(state.rules, null, 2),
+    mime: 'application/json'
+  });
+  status.textContent = r.ok ? `${r.filename} descargado.` : `No se ha podido descargar: ${motivoDescargaLegible(r.motivo)}.`;
+  status.className = 'status ' + (r.ok ? 'ok' : 'err');
+});
+document.getElementById('importRulesBtn').addEventListener('click', () => document.getElementById('importRulesFile').click());
+document.getElementById('importRulesFile').addEventListener('change', e => {
+  const file = e.target.files[0]; if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const rules = JSON.parse(ev.target.result);
+      if (Array.isArray(rules)){ state.rules = rules; persistir(); renderRules();
+        document.getElementById('rulesStatus').textContent = 'Reglas importadas correctamente.';
+        document.getElementById('rulesStatus').className = 'status ok';
+      }
+    } catch(err){
+      document.getElementById('rulesStatus').textContent = 'No se pudo leer el archivo JSON.';
+      document.getElementById('rulesStatus').className = 'status err';
+    }
+  };
+  reader.readAsText(file);
+});
+
+document.getElementById('saveTransferKeywordsBtn').addEventListener('click', () => {
+  state.transferKeywords = document.getElementById('transferKeywordsInput').value
+    .split(',').map(s => s.trim()).filter(Boolean);
+  persistir();
+  const status = document.getElementById('transferKeywordsStatus');
+  status.textContent = 'Guardado. Se aplicará a los próximos archivos que cargues — usa el botón de al lado para revisar lo ya cargado.';
+  status.className = 'status ok';
+});
+
+document.getElementById('scanTransfersBtn').addEventListener('click', () => {
+  const status = document.getElementById('transferKeywordsStatus');
+  const encontrados = state.movimientos.filter(m => isTraspasoInterno(m.concepto, state.transferKeywords));
+  if (!encontrados.length){
+    status.textContent = 'No se ha encontrado ningún movimiento cargado que coincida con esas palabras.';
+    status.className = 'status';
+    return;
+  }
+  const lista = encontrados.slice(0,10).map(m => `${fmtFecha(m.fecha)} · ${m.concepto} · ${fmtEUR(m.importe)}`).join('\n');
+  const extra = encontrados.length > 10 ? `\n… y ${encontrados.length-10} más.` : '';
+  const ok = confirm(`Se han encontrado ${encontrados.length} movimiento(s) que parecen traspasos:\n\n${lista}${extra}\n\n¿Quitarlos?`);
+  if (!ok) return;
+  state.movimientos = state.movimientos.filter(m => !isTraspasoInterno(m.concepto, state.transferKeywords));
+  flagAll(state.movimientos);
+  persistir();
+  renderSources();
+  renderMovimientos();
+  populatePeriodSelectors();
+  renderResumen();
+  status.textContent = `${encontrados.length} movimiento(s) eliminado(s).`;
+  status.className = 'status ok';
+});
+
+renderRules();
+
+/* ===================== TAB 3: Movimientos ===================== */
+function categoriasUnicas(){
+  const set = new Set(state.rules.map(r=>r.categoria));
+  set.add('Otros');
+  return [...set];
+}
+function subcategoriasDe(categoria){
+  const subs = state.rules.filter(r=>r.categoria===categoria).map(r=>r.subcategoria).filter(Boolean);
+  return [...new Set(subs)];
+}
+
+function renderMovStats(){
+  const movs = state.movimientos;
+  const gastos = movs.filter(m => m.importe<0 && !(state.excludeOutliers && m.outlier)).reduce((s,m)=>s+Math.abs(m.importe),0);
+  const ingresos = movs.filter(m => m.importe>0 && !(state.excludeOutliers && m.outlier)).reduce((s,m)=>s+m.importe,0);
+  const sinClasificar = movs.filter(m=>m.categoria==='Otros' && m.subcategoria==='Sin clasificar').length;
+  const numOutliers = movs.filter(m=>m.outlier).length;
+  const numTraspasos = movs.filter(m=>m.posibleTraspaso).length;
+  document.getElementById('movStats').innerHTML = `
+    <div class="stat"><div class="num">${fmtEUR(gastos)}</div><div class="lbl">Total gastos</div></div>
+    <div class="stat"><div class="num">${fmtEUR(ingresos)}</div><div class="lbl">Total ingresos</div></div>
+    <div class="stat"><div class="num">${movs.length}</div><div class="lbl">Movimientos</div></div>
+    <div class="stat"><div class="num">${sinClasificar}</div><div class="lbl">Sin clasificar</div></div>
+    ${numOutliers ? `<div class="stat" style="border-color:var(--expense-soft);"><div class="num" style="color:var(--expense);">${numOutliers}</div><div class="lbl">${ICON.warn} Importes atípicos (revisar en Resumen)</div></div>` : ''}
+    ${numTraspasos ? `<div class="stat" style="border-color:var(--border);"><div class="num" style="color:var(--primary);">${numTraspasos}</div><div class="lbl">${ICON.loop} Posibles traspasos (revisar aquí abajo)</div></div>` : ''}
+  `;
+}
+
+function populateSourceFilter(){
+  const sel = document.getElementById('sourceFilter');
+  const prev = sel.value;
+  const fuentes = [...new Set(state.movimientos.map(m=>m.fuente||'Sin nombre'))];
+  sel.innerHTML = '<option value="">Todas</option>' + fuentes.map(f=>`<option value="${f}">${f}</option>`).join('');
+  if (fuentes.includes(prev)) sel.value = prev;
+}
+
+function renderMovimientos(){
+  renderMovStats();
+  populateSourceFilter();
+  const search = normalize(document.getElementById('searchInput').value);
+  const fuenteFiltro = document.getElementById('sourceFilter').value;
+  const cats = categoriasUnicas();
+  // Mismo color por categoria en toda la app: el indice fijo en categoriasUnicas()
+  // (no el rango por total, que cambia de vista a vista) es lo que lo hace estable.
+  const colorDeCategoria = c => PALETTE[Math.max(0, cats.indexOf(c)) % PALETTE.length];
+  const movs = state.movimientos
+    .map((m,i)=>({...m, idx:i}))
+    .filter(m => !search || normalize(m.concepto).includes(search))
+    .filter(m => !fuenteFiltro || (m.fuente||'Sin nombre') === fuenteFiltro)
+    .sort((a,b)=>b.fecha-a.fecha);
+
+  let html = '<thead><tr><th>Fecha</th><th>Concepto</th><th>Cuenta</th><th>Importe</th><th>Categoría</th><th>Subcategoría</th><th></th></tr></thead><tbody>';
+  movs.forEach(m => {
+    const catOptions = cats.map(c=>`<option value="${c}" ${c===m.categoria?'selected':''}>${c}</option>`).join('');
+    const subs = subcategoriasDe(m.categoria);
+    const subOptions = ['Sin clasificar', ...subs].map(s=>`<option value="${s}" ${s===m.subcategoria?'selected':''}>${s}</option>`).join('');
+    html += `<tr>
+      <td style="box-shadow: inset 3px 0 0 ${colorDeCategoria(m.categoria)};">${fmtFecha(m.fecha)}</td>
+      <td>${m.concepto}</td>
+      <td style="color:var(--text-soft); font-size:12px;">${m.fuente||'—'}</td>
+      <td class="${m.importe<0?'amt-neg':'amt-pos'}">${fmtEUR(m.importe)}${m.outlier ? ` <span class="tag-unclassified" title="Importe inusualmente alto: revisa que se haya leído bien">${ICON.warn}</span>` : ''}${m.posibleTraspaso ? ` <span class="tag-unclassified" title="Importe redondo y sin clasificar: podría ser un traspaso entre tus cuentas. Revisa y elimínalo o reclasifícalo si es un gasto real.">${ICON.loop}</span>` : ''}</td>
+      <td><select data-idx="${m.idx}" data-field="categoria">${catOptions}</select></td>
+      <td><select data-idx="${m.idx}" data-field="subcategoria">${subOptions}</select></td>
+      <td><button class="btn-icon-del" data-del="${m.idx}" title="Eliminar este movimiento">${ICON.trash}</button></td>
+    </tr>`;
+  });
+  html += '</tbody>';
+  document.getElementById('movTable').innerHTML = html;
+
+  document.querySelectorAll('#movTable button[data-del]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      const idx = +e.target.dataset.del;
+      state.movimientos.splice(idx, 1);
+      flagAll(state.movimientos);
+      persistir();
+      renderSources();
+      renderMovimientos();
+      populatePeriodSelectors();
+      renderResumen();
+    });
+  });
+  document.querySelectorAll('#movTable select[data-field="categoria"]').forEach(sel => {
+    sel.addEventListener('change', e => {
+      const idx = +e.target.dataset.idx;
+      state.movimientos[idx].categoria = e.target.value;
+      state.movimientos[idx].subcategoria = subcategoriasDe(e.target.value)[0] || 'Sin clasificar';
+      state.movimientos[idx].manual = true;
+      flagAll(state.movimientos);
+      persistir();
+      renderMovimientos();
+      populatePeriodSelectors();
+    });
+  });
+  document.querySelectorAll('#movTable select[data-field="subcategoria"]').forEach(sel => {
+    sel.addEventListener('change', e => {
+      const idx = +e.target.dataset.idx;
+      state.movimientos[idx].subcategoria = e.target.value;
+      state.movimientos[idx].manual = true;
+      flagAll(state.movimientos);
+      persistir();
+      populatePeriodSelectors();
+    });
+  });
+}
+document.getElementById('searchInput').addEventListener('input', renderMovimientos);
+document.getElementById('sourceFilter').addEventListener('change', renderMovimientos);
+document.getElementById('exportCsvBtn').addEventListener('click', async () => {
+  const status = document.getElementById('movExportStatus');
+  const rows = [['Fecha','Concepto','Importe','Categoria','Subcategoria']];
+  state.movimientos.forEach(m => rows.push([fmtFecha(m.fecha), m.concepto, m.importe.toFixed(2).replace('.',','), m.categoria, m.subcategoria]));
+  const csv = rows.map(r => r.map(f => `"${(f+'').replace(/"/g,'""')}"`).join(';')).join('\n');
+  const r = await guardarArchivo({
+    nombreBase: 'gastos-clasificados',
+    extension: 'csv',
+    extensionRespaldo: 'txt',
+    contenido: '\ufeff' + csv,
+    mime: 'text/csv;charset=utf-8;'
+  });
+  if (!r.ok){
+    status.textContent = `No se ha podido descargar: ${motivoDescargaLegible(r.motivo)}.`;
+    status.className = 'status err';
+    return;
+  }
+  status.textContent = `${r.filename} descargado.` + (r.avisoExtension ? ' Este visor no admite .csv directamente — cámbiale la extensión antes de abrirlo en Excel.' : '');
+  status.className = 'status ok';
+});
+
+/* ===================== Receipt renderer (compartido) ===================== */
+// Paleta de categorias: tintas de sello variadas, como washi tape — cada
+// categoria se reconoce por color de un vistazo en la tabla, el donut y las barras.
+const PALETTE = ['#E2542B','#1C7A5C','#B4791A','#7A4B8C','#2F7DB0','#C5487A','#6B8F3C'];
+function renderReceiptCard(container, titulo, subtitulo, group, ingresoTotal){
+  ingresoTotal = ingresoTotal || 0;
+  const gastoTotal = (group && group.total) || 0;
+  const balance = ingresoTotal - gastoTotal;
+  const balanceBanner = (ingresoTotal > 0 || gastoTotal > 0) ? `
+    <div style="display:flex; gap:18px; flex-wrap:wrap; margin-bottom:16px; padding:12px 14px; background:var(--card-alt); border-radius:10px;">
+      <div><div style="font-size:11px; color:var(--text-soft); font-weight:700;">INGRESOS</div><div style="font-weight:800; color:var(--income);">${fmtEUR(ingresoTotal)}</div></div>
+      <div><div style="font-size:11px; color:var(--text-soft); font-weight:700;">GASTOS</div><div style="font-weight:800; color:var(--expense);">${fmtEUR(gastoTotal)}</div></div>
+      <div><div style="font-size:11px; color:var(--text-soft); font-weight:700;">BALANCE</div><div style="font-weight:800; color:${balance>=0?'var(--income)':'var(--expense)'};">${balance>=0?'+':''}${fmtEUR(balance)}</div></div>
+    </div>` : '';
+
+  if (!group || group.total === 0){
+    container.innerHTML = `<div class="receipt"><h2>${titulo}</h2><div class="sub">${subtitulo}</div>${balanceBanner}<p style="font-size:13.5px; color:var(--text-soft);">Sin gastos registrados en este periodo.</p></div>`;
+    return;
+  }
+  const cats = Object.entries(group.porCategoria).sort((a,b)=>b[1].total-a[1].total);
+  let html = `<div class="receipt"><h2>${titulo} <span class="stamp">Gastos</span></h2><div class="sub">${subtitulo}</div>${balanceBanner}<hr class="dashed">`;
+  cats.forEach(([cat, data], i) => {
+    const pct = Math.round((data.total/group.total)*100);
+    const color = PALETTE[i % PALETTE.length];
+    html += `<div class="line"><span class="label">${cat}</span><span class="dots"></span><span class="amt">${fmtEUR(data.total)}</span></div>`;
+    html += `<div class="bar-track"><div class="bar-fill grow-bar" data-final="${pct}" style="width:0%; background:${color};"></div></div>`;
+    Object.entries(data.sub).sort((a,b)=>b[1]-a[1]).forEach(([sub, amt]) => {
+      html += `<div class="line sub"><span class="label">↳ ${sub}</span><span class="dots"></span><span class="amt">${fmtEUR(amt)}</span></div>`;
+    });
+  });
+  html += `<hr class="dashed"><div class="line total"><span class="label">TOTAL GASTOS</span><span class="dots"></span><span class="amt">${fmtEUR(group.total)}</span></div></div>`;
+  container.innerHTML = html;
+  requestAnimationFrame(() => {
+    container.querySelectorAll('.grow-bar').forEach(el => { el.style.width = el.dataset.final + '%'; });
+  });
+}
+
+function aggregateIngresos(movs, keyFn){
+  const totals = {};
+  movs.forEach(m => {
+    if (!m.fecha || isNaN(m.importe) || m.importe <= 0) return;
+    if (state.excludeOutliers && m.outlier) return;
+    const key = keyFn(m.fecha);
+    totals[key] = (totals[key]||0) + m.importe;
+  });
+  return totals;
+}
+
+function populatePeriodSelectors(){
+  const weekGroups = aggregate(state.movimientos, d=>isoWeekKey(d));
+  const monthGroups = aggregate(state.movimientos, d=>monthKey(d));
+  const yearGroups = aggregate(state.movimientos, d=>yearKey(d));
+  const weekIngresos = aggregateIngresos(state.movimientos, d=>isoWeekKey(d));
+  const monthIngresos = aggregateIngresos(state.movimientos, d=>monthKey(d));
+  const yearIngresos = aggregateIngresos(state.movimientos, d=>yearKey(d));
+
+  const weekLabels = {};
+  state.movimientos.forEach(m => { if (m.fecha) weekLabels[isoWeekKey(m.fecha)] = weekRangeLabel(m.fecha); });
+
+  // Las claves de periodo pueden venir de un gasto o de un ingreso — unimos ambas para no perder periodos con solo ingresos
+  const weekKeys = new Set([...Object.keys(weekGroups), ...Object.keys(weekIngresos)]);
+  const monthKeys = new Set([...Object.keys(monthGroups), ...Object.keys(monthIngresos)]);
+  const yearKeys = new Set([...Object.keys(yearGroups), ...Object.keys(yearIngresos)]);
+  state.movimientos.forEach(m => { if (m.fecha){ weekKeys.add(isoWeekKey(m.fecha)); monthKeys.add(monthKey(m.fecha)); yearKeys.add(yearKey(m.fecha)); weekLabels[isoWeekKey(m.fecha)] = weekRangeLabel(m.fecha); } });
+
+  fillSelectWithKeys('weekSelect', [...weekKeys].sort().reverse(), k => `${k} (${weekLabels[k]||''})`);
+  fillSelectWithKeys('monthSelect', [...monthKeys].sort().reverse(), k => {
+    const [y,mo] = k.split('-'); return `${MESES[+mo-1]} ${y}`;
+  });
+  fillSelectWithKeys('yearSelect', [...yearKeys].sort().reverse(), k => k);
+
+  state._weekGroups = weekGroups; state._monthGroups = monthGroups; state._yearGroups = yearGroups; state._weekLabels = weekLabels;
+  state._weekIngresos = weekIngresos; state._monthIngresos = monthIngresos; state._yearIngresos = yearIngresos;
+}
+function fillSelectWithKeys(id, keys, labelFn){
+  const sel = document.getElementById(id);
+  const prev = sel.value;
+  sel.innerHTML = keys.map(k => `<option value="${k}">${labelFn(k)}</option>`).join('');
+  if (keys.includes(prev)) sel.value = prev;
+}
+
+/* ===================== Resumen / dashboard ===================== */
+function renderResumen(){
+  const movs = state.movimientos;
+  const empty = document.getElementById('resumenEmpty');
+  const content = document.getElementById('resumenContent');
+  if (!movs.length){ empty.style.display='block'; content.style.display='none'; return; }
+  empty.style.display='none'; content.style.display='block';
+
+  const gastos = movs.filter(m => m.importe<0 && !(state.excludeOutliers && m.outlier));
+  const totalGastado = gastos.reduce((s,m)=>s+Math.abs(m.importe),0);
+  const monthGroups = state._monthGroups || aggregate(movs, monthKey);
+  const monthKeys = Object.keys(monthGroups).sort();
+  const numMeses = monthKeys.length || 1;
+  const gastoMedioMensual = totalGastado / numMeses;
+
+  let mesTop = null, mesTopTotal = -1;
+  monthKeys.forEach(k => { if (monthGroups[k].total > mesTopTotal){ mesTopTotal = monthGroups[k].total; mesTop = k; } });
+  let mesTopLabel = '—';
+  if (mesTop){ const [y,mo] = mesTop.split('-'); mesTopLabel = `${MESES[+mo-1]} ${y}`; }
+
+  const catTotals = {};
+  gastos.forEach(m => { const c = m.categoria||'Otros'; catTotals[c] = (catTotals[c]||0) + Math.abs(m.importe); });
+  let catTop = null, catTopTotal = -1;
+  Object.entries(catTotals).forEach(([c,t]) => { if (t>catTopTotal){ catTopTotal=t; catTop=c; } });
+
+  document.getElementById('resumenStats').innerHTML = `
+    <div class="stat"><div class="num">${fmtEUR(totalGastado)}</div><div class="lbl">Total gastado (histórico cargado)</div></div>
+    <div class="stat"><div class="num">${fmtEUR(gastoMedioMensual)}</div><div class="lbl">Gasto medio por mes</div></div>
+    <div class="stat"><div class="num">${mesTopLabel}</div><div class="lbl">Mes con más gasto (${fmtEUR(mesTopTotal<0?0:mesTopTotal)})</div></div>
+    <div class="stat"><div class="num">${catTop || '—'}</div><div class="lbl">Categoría principal (${fmtEUR(catTopTotal<0?0:catTopTotal)})</div></div>
+  `;
+
+  const outliers = movs.filter(m=>m.outlier);
+  const outlierCard = document.getElementById('outlierCard');
+  if (outliers.length){
+    outlierCard.style.display = 'block';
+    document.getElementById('outlierList').innerHTML = outliers.map(m => `
+      <div class="line" style="margin:10px 0;"><span class="label">${fmtFecha(m.fecha)} · ${m.concepto} <span style="color:var(--text-soft); font-weight:400;">(${m.fuente||'—'})</span></span><span class="dots"></span><span class="amt" style="color:var(--expense);">${fmtEUR(m.importe)}</span></div>
+    `).join('');
+    document.getElementById('excludeOutliers').checked = state.excludeOutliers;
+  } else {
+    outlierCard.style.display = 'none';
+  }
+
+  renderMonthlyChart(monthGroups, monthKeys);
+  renderCategoryDonut(catTotals, totalGastado);
+}
+
+function renderMonthlyChart(monthGroups, monthKeys){
+  const container = document.getElementById('monthlyChart');
+  if (!monthKeys.length){ container.innerHTML = '<p style="color:var(--text-soft); font-size:13px;">Sin datos suficientes.</p>'; return; }
+  const max = Math.max(...monthKeys.map(k=>monthGroups[k].total), 1);
+  container.innerHTML = `<div class="chart-wrap">
+    ${monthKeys.map(k => {
+      const [y,mo] = k.split('-');
+      const h = Math.max(4, Math.round((monthGroups[k].total/max)*160));
+      return `<div class="chart-col">
+        <div class="chart-amt">${fmtEUR(monthGroups[k].total)}</div>
+        <div class="chart-bar-fill" data-final="${h}" title="${MESES[+mo-1]} ${y}: ${fmtEUR(monthGroups[k].total)}"></div>
+        <div class="chart-lbl">${MESES[+mo-1].slice(0,3)} ${y.slice(2)}</div>
+      </div>`;
+    }).join('')}
+  </div>`;
+  requestAnimationFrame(() => {
+    container.querySelectorAll('.chart-bar-fill').forEach(el => { el.style.height = el.dataset.final + 'px'; });
+  });
+}
+
+function renderCategoryDonut(catTotals, total){
+  const container = document.getElementById('categoryChart');
+  const entries = Object.entries(catTotals).sort((a,b)=>b[1]-a[1]);
+  if (!entries.length || total<=0){ container.innerHTML = '<p style="color:var(--text-soft); font-size:13px;">Sin gastos clasificados todavía.</p>'; return; }
+  let cumulative = 0;
+  const stops = entries.map(([cat, amt], i) => {
+    const pct = (amt/total)*100;
+    const start = cumulative;
+    cumulative += pct;
+    const color = PALETTE[i % PALETTE.length];
+    return `${color} ${start}% ${cumulative}%`;
+  }).join(', ');
+  const legend = entries.map(([cat, amt], i) => {
+    const pct = Math.round((amt/total)*100);
+    const color = PALETTE[i % PALETTE.length];
+    return `<div class="legend-row">
+      <span class="legend-dot" style="background:${color};"></span>
+      <span style="flex:1; font-weight:600;">${cat}</span>
+      <span style="color:var(--text-soft);">${pct}%</span>
+      <span style="font-weight:700; min-width:80px; text-align:right;">${fmtEUR(amt)}</span>
+    </div>`;
+  }).join('');
+  container.innerHTML = `
+    <div class="donut" style="background: conic-gradient(${stops});">
+      <div class="donut-hole">
+        <div style="font-size:11px; color:var(--text-soft); font-weight:600;">Total</div>
+        <div style="font-size:15px; font-weight:800;">${fmtEUR(total)}</div>
+      </div>
+    </div>
+    <div style="flex:1; min-width:220px;">${legend}</div>
+  `;
+}
+
+function renderWeek(){
+  const sel = document.getElementById('weekSelect');
+  const key = sel.value;
+  const group = (state._weekGroups||{})[key];
+  const ingreso = (state._weekIngresos||{})[key] || 0;
+  const label = state._weekLabels && state._weekLabels[key] ? state._weekLabels[key] : '';
+  renderReceiptCard(document.getElementById('weekReceipt'), 'Resumen semanal', key ? `Semana ${key} · ${label}` : 'Sin datos', group, ingreso);
+}
+function renderMonth(){
+  const sel = document.getElementById('monthSelect');
+  const key = sel.value;
+  const group = (state._monthGroups||{})[key];
+  const ingreso = (state._monthIngresos||{})[key] || 0;
+  let label = 'Sin datos';
+  if (key){ const [y,mo] = key.split('-'); label = `${MESES[+mo-1]} ${y}`; }
+  renderReceiptCard(document.getElementById('monthReceipt'), 'Resumen mensual', label, group, ingreso);
+}
+function renderYear(){
+  const sel = document.getElementById('yearSelect');
+  const key = sel.value;
+  const group = (state._yearGroups||{})[key];
+  const ingreso = (state._yearIngresos||{})[key] || 0;
+  renderReceiptCard(document.getElementById('yearReceipt'), 'Resumen anual', key ? `Año ${key}` : 'Sin datos', group, ingreso);
+
+  const monthlyWrap = document.getElementById('yearMonthly');
+  const bars = document.getElementById('yearMonthlyBars');
+  if (!key){ monthlyWrap.style.display='none'; return; }
+  const monthTotals = MESES.map((_,i) => {
+    const mk = `${key}-${String(i+1).padStart(2,'0')}`;
+    return (state._monthGroups[mk]||{total:0}).total;
+  });
+  const max = Math.max(...monthTotals, 1);
+  monthlyWrap.style.display = 'block';
+  bars.innerHTML = MESES.map((m,i) => `
+    <div class="line"><span class="label" style="width:90px;">${m.slice(0,3)}</span><span class="dots"></span><span class="amt">${fmtEUR(monthTotals[i])}</span></div>
+    <div class="bar-track"><div class="bar-fill grow-bar" data-final="${(monthTotals[i]/max)*100}" style="width:0%; background:var(--warn);"></div></div>
+  `).join('');
+  requestAnimationFrame(() => {
+    bars.querySelectorAll('.grow-bar').forEach(el => { el.style.width = el.dataset.final + '%'; });
+  });
+}
+
+document.getElementById('weekSelect').addEventListener('change', renderWeek);
+document.getElementById('monthSelect').addEventListener('change', renderMonth);
+document.getElementById('yearSelect').addEventListener('change', renderYear);
+
+/* ===================== Exportar (Excel / Notion) ===================== */
+function round2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
+
+function buildMovimientosRows(){
+  const header = ['Fecha','Concepto','Cuenta','Categoria','Subcategoria','Importe (EUR)','Semana','Mes','Año'];
+  const rows = [header];
+  [...state.movimientos].sort((a,b)=>a.fecha-b.fecha).forEach(m => {
+    const mk = monthKey(m.fecha);
+    const [y, mo] = mk.split('-');
+    rows.push([
+      fmtFecha(m.fecha), m.concepto, m.fuente || '', m.categoria, m.subcategoria,
+      round2(m.importe), isoWeekKey(m.fecha), `${MESES[+mo-1]} ${y}`, yearKey(m.fecha)
+    ]);
+  });
+  return rows;
+}
+
+function buildPivotRows(groups, ingresosMap, labelFn, categorias){
+  groups = groups || {}; ingresosMap = ingresosMap || {};
+  const keys = new Set([...Object.keys(groups), ...Object.keys(ingresosMap)]);
+  const sortedKeys = [...keys].sort();
+  const header = ['Periodo', 'Ingresos (EUR)', 'Gastos totales (EUR)', 'Balance (EUR)', ...categorias.map(c => c + ' (EUR)')];
+  const rows = [header];
+  sortedKeys.forEach(k => {
+    const g = groups[k];
+    const ingreso = ingresosMap[k] || 0;
+    const gastoTotal = g ? g.total : 0;
+    const catVals = categorias.map(cat => (g && g.porCategoria[cat]) ? round2(g.porCategoria[cat].total) : 0);
+    rows.push([labelFn(k), round2(ingreso), round2(gastoTotal), round2(ingreso - gastoTotal), ...catVals]);
+  });
+  return rows;
+}
+
+function buildCategoryBreakdownRows(){
+  // Filas = Categoría/Subcategoría, columnas = Total, % del total y un mes por columna.
+  // Es la vista "espejo" de los resúmenes por periodo: en vez de categorías como columnas,
+  // aquí la categoría es la fila principal — más fácil de leer como tabla dinámica en Excel.
+  const gastos = state.movimientos.filter(m => m.importe < 0 && !(state.excludeOutliers && m.outlier));
+  const monthsSet = new Set();
+  gastos.forEach(m => monthsSet.add(monthKey(m.fecha)));
+  const months = [...monthsSet].sort();
+
+  const combos = {};
+  gastos.forEach(m => {
+    const key = m.categoria + ' | ' + m.subcategoria;
+    if (!combos[key]) combos[key] = { categoria: m.categoria, subcategoria: m.subcategoria, total: 0, porMes: {} };
+    const amt = Math.abs(m.importe);
+    combos[key].total += amt;
+    const mk = monthKey(m.fecha);
+    combos[key].porMes[mk] = (combos[key].porMes[mk] || 0) + amt;
+  });
+  const lista = Object.values(combos).sort((a,b) => b.total - a.total);
+  const totalGeneral = lista.reduce((s,c) => s + c.total, 0);
+
+  const header = ['Categoría', 'Subcategoría', 'Total (EUR)', '% del total', ...months.map(monthLabelFull)];
+  const rows = [header];
+  lista.forEach(c => {
+    const pct = totalGeneral > 0 ? round2((c.total / totalGeneral) * 100) : 0;
+    const monthVals = months.map(mk => round2(c.porMes[mk] || 0));
+    rows.push([c.categoria, c.subcategoria, round2(c.total), pct, ...monthVals]);
+  });
+  const totalMonthVals = months.map(mk => round2(lista.reduce((s,c) => s + (c.porMes[mk] || 0), 0)));
+  rows.push(['TOTAL', '', round2(totalGeneral), 100, ...totalMonthVals]);
+  return rows;
+}
+
+function weekLabelFull(k){
+  const label = state._weekLabels && state._weekLabels[k] ? state._weekLabels[k] : '';
+  return label ? `${k} (${label})` : k;
+}
+function monthLabelFull(k){
+  const [y, mo] = k.split('-');
+  return `${MESES[+mo-1]} ${y}`;
+}
+
+function renderExportar(){
+  const empty = document.getElementById('exportEmpty');
+  const content = document.getElementById('exportContent');
+  if (!state.movimientos.length){ empty.style.display = 'block'; content.style.display = 'none'; return; }
+  empty.style.display = 'none'; content.style.display = 'block';
+}
+
+document.getElementById('exportExcelBtn').addEventListener('click', async () => {
+  const status = document.getElementById('excelStatus');
+  // El .xlsx es un formato binario que la capacidad "downloads" del artefacto
+  // publicado no admite (ni en su lista base ni en la extendida) — no hay forma
+  // de ofrecerlo ahi. Como ademas el sandbox del artefacto bloquea la libreria
+  // por CDN, XLSX nunca llega a cargar en ese entorno: se distingue el mensaje
+  // para no dar a entender que es un problema de conexión.
+  if (typeof XLSX === 'undefined'){
+    const downloads = await getDownloads();
+    status.textContent = downloads
+      ? 'La exportación a Excel no está disponible en la versión publicada de esta página — usa el archivo que tienes en tu equipo, o los CSV de Notion de aquí abajo.'
+      : 'No se pudo cargar la librería de Excel (revisa tu conexión a internet) — puedes usar la exportación CSV de Notion como alternativa.';
+    status.className = 'status err';
+    return;
+  }
+  const cats = categoriasUnicas();
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildMovimientosRows()), 'Movimientos');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildCategoryBreakdownRows()), 'Por categoría');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildPivotRows(state._weekGroups, state._weekIngresos, weekLabelFull, cats)), 'Resumen semanal');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildPivotRows(state._monthGroups, state._monthIngresos, monthLabelFull, cats)), 'Resumen mensual');
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(buildPivotRows(state._yearGroups, state._yearIngresos, k=>k, cats)), 'Resumen anual');
+  XLSX.writeFile(wb, 'gastos.xlsx');
+  status.textContent = 'Descargado.';
+  status.className = 'status ok';
+});
+
+
+/* ===================== Guardar archivos: local y artefacto publicado =====================
+   <a download> con URL de blob funciona al abrir este HTML como archivo o servido
+   por HTTP, pero un artefacto publicado corre en un iframe con sandbox que anula
+   esos enlaces sin avisar. Ahi hay que pasar por la capacidad "downloads" del
+   visor, que pide confirmacion antes de guardar cada archivo.
+
+   Se detecta el entorno en tiempo de ejecucion (window.claude.use existe o no),
+   asi que este mismo HTML sirve para las dos situaciones sin tocar nada mas. */
+
+function descargarBlobLocal(filename, contenido, mime){
+  const blob = contenido instanceof Blob ? contenido : new Blob([contenido], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+let _downloadsCapPromise = null;
+function getDownloads(){
+  if (_downloadsCapPromise) return _downloadsCapPromise;
+  _downloadsCapPromise = (async () => {
+    try {
+      if (window.claude && typeof window.claude.use === 'function'){
+        return await window.claude.use('downloads');
+      }
+    } catch (e) { /* API ausente: se trata igual que "no disponible" */ }
+    return null;
+  })();
+  return _downloadsCapPromise;
+}
+
+/**
+ * Guarda un archivo generado en el navegador, en local o en el artefacto publicado.
+ * Si la extension preferida no esta permitida en el visor (p.ej. .csv sin los tipos
+ * extendidos activados), reintenta con extensionRespaldo antes de rendirse.
+ */
+async function guardarArchivo({ nombreBase, extension, extensionRespaldo, contenido, mime }){
+  const nombrePreferido = `${nombreBase}.${extension}`;
+  const downloads = await getDownloads();
+  if (!downloads){
+    descargarBlobLocal(nombrePreferido, contenido, mime);
+    return { ok:true, filename: nombrePreferido };
+  }
+  try {
+    await downloads.save({ filename: nombrePreferido, data: contenido });
+    return { ok:true, filename: nombrePreferido };
+  } catch (err) {
+    const code = err && err.code;
+    if (extensionRespaldo && (code === 'extension_not_enabled' || code === 'rejected_extension')){
+      const nombreRespaldo = `${nombreBase}.${extensionRespaldo}`;
+      try {
+        await downloads.save({ filename: nombreRespaldo, data: contenido });
+        return { ok:true, filename: nombreRespaldo, avisoExtension: extension };
+      } catch (err2) {
+        return { ok:false, motivo: (err2 && err2.code) || 'error' };
+      }
+    }
+    return { ok:false, motivo: code || 'error' };
+  }
+}
+function motivoDescargaLegible(motivo){
+  switch (motivo){
+    case 'declined': return 'se ha descartado la descarga';
+    case 'rate_limited': return 'hay otra descarga pendiente de confirmar — resuélvela e inténtalo de nuevo';
+    case 'too_large': return 'el archivo pesa más de lo permitido aquí';
+    default: return 'no se ha podido guardar en este visor';
+  }
+}
+
+/* ===================== Notion: CSV listo para importar =====================
+   El importador de Notion es más estricto que el de Excel en tres cosas que la
+   exportación genérica de arriba no cumple, y por eso tiene su propio escritor:
+     1. Separa SOLO por comas. Con ';' toda la fila entra como una única columna.
+     2. No tolera el BOM: se cuela dentro del nombre de la primera columna.
+     3. Reconoce fechas como propiedad Date solo en ISO; con dd/mm/yyyy interpreta
+        el día como mes (03/04 pasa a ser 4 de marzo) o lo deja en texto.
+   Además la primera columna se convierte siempre en el título de la página, así
+   que aquí va un texto descriptivo y no una fecha suelta.
+
+   El formato también cambia de forma respecto a Excel: allí interesa la tabla
+   ancha (una columna por categoría) para las tablas dinámicas; aquí interesa la
+   tabla larga (una fila por categoría) porque agrupar, filtrar y sumar es lo que
+   Notion hace bien, y una columna por categoría no se puede agrupar. Por eso los
+   builders de Excel de arriba se quedan como están y estos van aparte. */
+
+function notionNum(n){
+  const v = Number(n);
+  return (isFinite(v) ? round2(v) : 0).toFixed(2);
+}
+function isoFecha(d){
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function fechaValida(d){ return d instanceof Date && !isNaN(d.getTime()); }
+
+// "2026-03" -> "2026-03 Marzo": el año delante para que Notion ordene y agrupe
+// cronológicamente. Con "Marzo 2026" ordena alfabéticamente y Abril iría primero.
+function notionMesLabel(mk){
+  const [y, mo] = mk.split('-');
+  return `${mk} ${MESES[+mo-1]}`;
+}
+function notionSemanaLabel(wk){
+  const label = state._weekLabels && state._weekLabels[wk] ? state._weekLabels[wk] : '';
+  return label ? `${wk} (${label})` : wk;
+}
+
+function notionCsvField(v){
+  let s = (v === undefined || v === null) ? '' : String(v);
+  // Los conceptos bancarios traen saltos de línea y dobles espacios que en Notion
+  // quedan como títulos de página rotos; se colapsan antes de escapar.
+  s = s.replace(/[\r\n]+/g, ' ').replace(/\s{2,}/g, ' ').trim();
+  return /[",]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+}
+function rowsToNotionCsv(rows){
+  return rows.map(r => r.map(notionCsvField).join(',')).join('\r\n');
+}
+async function downloadNotionCsv(nombreBase, rows){
+  return guardarArchivo({
+    nombreBase,
+    extension: 'csv',
+    extensionRespaldo: 'txt',
+    contenido: rowsToNotionCsv(rows),
+    mime: 'text/csv;charset=utf-8;'
+  });
+}
+
+function notionMovimientosRows(){
+  const header = ['Concepto','Fecha','Importe (€)','Importe absoluto (€)','Tipo','Categoría','Subcategoría','Cuenta','Semana','Mes','Año','Revisar','Excluido del resumen'];
+  const rows = [header];
+  // Más recientes arriba: es el orden en que Notion muestra la tabla recién importada.
+  [...state.movimientos].sort((a,b) => {
+    const fa = fechaValida(a.fecha) ? a.fecha.getTime() : 0;
+    const fb = fechaValida(b.fecha) ? b.fecha.getTime() : 0;
+    return fb - fa;
+  }).forEach(m => {
+    const ok = fechaValida(m.fecha);
+    const cat = m.categoria || 'Otros';
+    const sub = m.subcategoria || 'Sin clasificar';
+    // Un único valor, por orden de urgencia, para que la columna funcione como Select.
+    let revisar = '';
+    if (m.outlier) revisar = 'Importe alto';
+    else if (m.posibleTraspaso) revisar = 'Posible traspaso';
+    else if (cat === 'Otros' && sub === 'Sin clasificar') revisar = 'Sin clasificar';
+    rows.push([
+      m.concepto || '(sin concepto)',
+      ok ? isoFecha(m.fecha) : '',
+      notionNum(m.importe),
+      notionNum(Math.abs(m.importe)),
+      m.importe < 0 ? 'Gasto' : 'Ingreso',
+      cat, sub, m.fuente || '',
+      ok ? isoWeekKey(m.fecha) : '',
+      ok ? notionMesLabel(monthKey(m.fecha)) : '',
+      ok ? yearKey(m.fecha) : '',
+      revisar,
+      (state.excludeOutliers && m.outlier) ? 'Sí' : 'No'
+    ]);
+  });
+  return rows;
+}
+
+// Formato largo: una fila por (periodo, categoría, subcategoría). Los ingresos van
+// como filas propias con Tipo = Ingreso, así que en Notion el gasto de un periodo es
+// Sum(Importe) filtrando Tipo = Gasto. Sin fila de TOTAL, que falsearía esa suma.
+function notionResumenRows(groups, ingresosMap, labelFn, tipoPeriodo){
+  groups = groups || {}; ingresosMap = ingresosMap || {};
+  const header = ['Detalle','Periodo','Tipo de periodo','Categoría','Subcategoría','Importe (€)','Tipo'];
+  const rows = [header];
+  const keys = [...new Set([...Object.keys(groups), ...Object.keys(ingresosMap)])].sort();
+  keys.forEach(k => {
+    const periodo = labelFn(k);
+    const g = groups[k];
+    if (g){
+      Object.keys(g.porCategoria).sort().forEach(cat => {
+        const subs = g.porCategoria[cat].sub;
+        Object.keys(subs).sort().forEach(sub => {
+          rows.push([`${periodo} · ${cat} · ${sub}`, periodo, tipoPeriodo, cat, sub, notionNum(subs[sub]), 'Gasto']);
+        });
+      });
+    }
+    const ingreso = ingresosMap[k] || 0;
+    if (ingreso > 0){
+      rows.push([`${periodo} · Ingresos`, periodo, tipoPeriodo, 'Ingresos', 'Ingresos', notionNum(ingreso), 'Ingreso']);
+    }
+  });
+  return rows;
+}
+
+// Catálogo de categorías: una fila por categoría/subcategoría con sus estadísticas.
+// En Notion es la tabla de referencia fija (a qué se me va el dinero), frente a los
+// resúmenes, que son por periodo.
+function notionCategoriasRows(){
+  const gastos = state.movimientos.filter(m => m.importe < 0 && !(state.excludeOutliers && m.outlier));
+  const combos = {};
+  gastos.forEach(m => {
+    const cat = m.categoria || 'Otros';
+    const sub = m.subcategoria || 'Sin clasificar';
+    const key = cat + ' | ' + sub;
+    if (!combos[key]) combos[key] = { cat, sub, total:0, n:0, meses:new Set(), min:null, max:null };
+    const c = combos[key];
+    c.total += Math.abs(m.importe);
+    c.n++;
+    if (fechaValida(m.fecha)){
+      c.meses.add(monthKey(m.fecha));
+      if (!c.min || m.fecha < c.min) c.min = m.fecha;
+      if (!c.max || m.fecha > c.max) c.max = m.fecha;
+    }
+  });
+  const lista = Object.values(combos).sort((a,b) => b.total - a.total);
+  const totalGeneral = lista.reduce((s,c) => s + c.total, 0);
+  const header = ['Categoría · Subcategoría','Categoría','Subcategoría','Total gastado (€)','Peso (%)','Nº de movimientos','Media por movimiento (€)','Media por mes activo (€)','Meses con gasto','Primer movimiento','Último movimiento'];
+  const rows = [header];
+  lista.forEach(c => {
+    const mesesActivos = c.meses.size || 1;
+    rows.push([
+      `${c.cat} · ${c.sub}`, c.cat, c.sub,
+      notionNum(c.total),
+      notionNum(totalGeneral > 0 ? (c.total / totalGeneral) * 100 : 0),
+      String(c.n),
+      notionNum(c.n ? c.total / c.n : 0),
+      notionNum(c.total / mesesActivos),
+      String(c.meses.size),
+      c.min ? isoFecha(c.min) : '',
+      c.max ? isoFecha(c.max) : ''
+    ]);
+  });
+  return rows;
+}
+
+function notionExports(){
+  return [
+    { file:'movimientos-notion',     label:'Movimientos',     rows: () => notionMovimientosRows() },
+    { file:'resumen-semanal-notion', label:'Resumen semanal', rows: () => notionResumenRows(state._weekGroups, state._weekIngresos, notionSemanaLabel, 'Semana') },
+    { file:'resumen-mensual-notion', label:'Resumen mensual', rows: () => notionResumenRows(state._monthGroups, state._monthIngresos, notionMesLabel, 'Mes') },
+    { file:'resumen-anual-notion',   label:'Resumen anual',   rows: () => notionResumenRows(state._yearGroups, state._yearIngresos, k => k, 'Año') },
+    { file:'por-categoria-notion',   label:'Por categoría',   rows: () => notionCategoriasRows() }
+  ];
+}
+
+function setNotionStatus(msg, cls){
+  const el = document.getElementById('notionStatus');
+  el.textContent = msg;
+  el.className = 'status ' + (cls || '');
+}
+
+async function exportarNotion(idx){
+  const exp = notionExports()[idx];
+  const rows = exp.rows();
+  if (rows.length <= 1){
+    setNotionStatus(exp.label + ' no tiene ninguna fila con los filtros actuales — no se ha descargado nada.', 'err');
+    return;
+  }
+  const n = rows.length - 1;
+  setNotionStatus(`Preparando ${exp.label}…`, '');
+  const r = await downloadNotionCsv(exp.file, rows);
+  if (!r.ok){
+    setNotionStatus(`No se ha podido descargar ${exp.label}: ${motivoDescargaLegible(r.motivo)}.`, 'err');
+    return;
+  }
+  let msg = `${r.filename} descargado · ${n} fila${n === 1 ? '' : 's'}.`;
+  if (r.avisoExtension) msg += ` Este visor no admite .${r.avisoExtension} directamente, así que se ha guardado como .txt — cámbiale la extensión a .csv antes de importarlo en Notion.`;
+  setNotionStatus(msg, 'ok');
+}
+
+document.getElementById('notionMovBtn').addEventListener('click',   () => exportarNotion(0));
+document.getElementById('notionWeekBtn').addEventListener('click',  () => exportarNotion(1));
+document.getElementById('notionMonthBtn').addEventListener('click', () => exportarNotion(2));
+document.getElementById('notionYearBtn').addEventListener('click',  () => exportarNotion(3));
+document.getElementById('notionCatBtn').addEventListener('click',   () => exportarNotion(4));
+
+document.getElementById('notionAllBtn').addEventListener('click', async () => {
+  const listos = notionExports().map(e => ({ file:e.file, label:e.label, data:e.rows() })).filter(e => e.data.length > 1);
+  if (!listos.length){ setNotionStatus('No hay datos que exportar todavía.', 'err'); return; }
+  setNotionStatus(`Descargando ${listos.length} archivos — confirma cada uno si el visor te lo pide…`, '');
+  let guardados = 0;
+  const avisos = [];
+  for (const e of listos){
+    const r = await downloadNotionCsv(e.file, e.data);
+    if (r.ok){ guardados++; if (r.avisoExtension) avisos.push(r.filename); }
+    await new Promise(res => setTimeout(res, 350));   // deja que el navegador local no las bloquee
+  }
+  let msg = `${guardados} de ${listos.length} archivo(s) descargado(s).`;
+  if (avisos.length) msg += ` Guardados como .txt (cámbiales la extensión a .csv antes de importar en Notion): ${avisos.join(', ')}.`;
+  setNotionStatus(msg, guardados === listos.length ? 'ok' : 'err');
+});
+
+/* ===================== Persistencia local =====================
+   Hasta ahora todo vivia en memoria: al cerrar la pestana habia que volver a
+   subir los CSV. Aqui se guarda el estado en localStorage, que es
+   almacenamiento del propio navegador — sigue sin salir nada del dispositivo,
+   pero ahora sobrevive a recargas y reinicios.
+
+   Se guardan los movimientos, las reglas, las palabras de traspaso y el
+   interruptor de importes anomalos. NO se guarda el CSV original ni las
+   cabeceras: solo el resultado ya procesado.
+
+   Formato: claves cortas para no malgastar la cuota (~5 MB en la mayoria de
+   navegadores; unos 20 KB por cada 130 movimientos, asi que sobra de largo).  */
+
+const STORAGE_KEY = 'misgastos.v1';
+let _almacenDisponible = null;
+
+/** localStorage lanza excepcion en modo incognito o con cookies bloqueadas. */
+function almacenDisponible(){
+  if (_almacenDisponible !== null) return _almacenDisponible;
+  try {
+    localStorage.setItem('__probe__', '1');
+    localStorage.removeItem('__probe__');
+    _almacenDisponible = true;
+  } catch (e) {
+    _almacenDisponible = false;
+  }
+  return _almacenDisponible;
+}
+
+// Ojo: toISOString() convierte a UTC y en Espana adelantaria la fecha al dia
+// anterior para cualquier hora antes de las 02:00. Se serializa en local.
+function serializarMovimiento(m){
+  return {
+    f: (m.fecha instanceof Date && !isNaN(m.fecha.getTime())) ? isoFecha(m.fecha) : null,
+    c: m.concepto,
+    i: m.importe,
+    ct: m.categoria,
+    sc: m.subcategoria,
+    fu: m.fuente || '',
+    mn: m.manual ? 1 : 0
+  };
+}
+function deserializarMovimiento(o){
+  let fecha = null;
+  if (o && typeof o.f === 'string'){
+    const [y, mo, d] = o.f.split('-').map(Number);
+    if (y && mo && d) fecha = new Date(y, mo - 1, d);
+  }
+  return {
+    fecha,
+    concepto: (o && o.c) || '',
+    importe: Number(o && o.i),
+    categoria: (o && o.ct) || 'Otros',
+    subcategoria: (o && o.sc) || 'Sin clasificar',
+    fuente: (o && o.fu) || '',
+    manual: !!(o && o.mn)
+  };
+}
+
+function persistir(){
+  if (!almacenDisponible()) return false;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      v: 1,
+      guardado: new Date().toISOString(),
+      movimientos: state.movimientos.map(serializarMovimiento),
+      rules: state.rules,
+      transferKeywords: state.transferKeywords,
+      excludeOutliers: state.excludeOutliers
+    }));
+    renderStorageCard();
+    return true;
+  } catch (e) {
+    // QuotaExceededError: se ha llenado la cuota del navegador.
+    avisoAlmacen('No se han podido guardar los datos: el almacenamiento del navegador está lleno. Lo que ves en pantalla sigue funcionando, pero se perderá al recargar. Elimina movimientos antiguos o exporta a Excel antes de cerrar.');
+    return false;
+  }
+}
+
+function leerGuardado(){
+  if (!almacenDisponible()) return null;
+  try {
+    const crudo = localStorage.getItem(STORAGE_KEY);
+    if (!crudo) return null;
+    const d = JSON.parse(crudo);
+    if (!d || d.v !== 1 || !Array.isArray(d.movimientos)) return null;
+    return d;
+  } catch (e) {
+    return null;   // datos corruptos: se ignoran en vez de romper el arranque
+  }
+}
+
+function olvidarGuardado(){
+  try { localStorage.removeItem(STORAGE_KEY); } catch (e) { /* nada que hacer */ }
+}
+
+/* --- Deteccion de duplicados al reimportar ---------------------------------
+   Con los datos ya guardados, volver a cargar el mismo CSV duplicaria todo. Se
+   comparan por fecha + concepto + importe + cuenta, pero contando repeticiones:
+   si el extracto tiene de verdad dos cargos identicos el mismo dia (pasa con
+   maquinas de vending o peajes), se conservan los dos. Solo se descarta la
+   copia cuando ya existe una equivalente sin consumir.                        */
+function claveMovimiento(m){
+  const f = (m.fecha instanceof Date && !isNaN(m.fecha.getTime())) ? isoFecha(m.fecha) : '';
+  return `${f}|${normalize(m.concepto)}|${m.importe}|${normalize(m.fuente || '')}`;
+}
+function contarClaves(movs){
+  const mapa = new Map();
+  movs.forEach(m => {
+    const k = claveMovimiento(m);
+    mapa.set(k, (mapa.get(k) || 0) + 1);
+  });
+  return mapa;
+}
+/** Devuelve { aAnadir, duplicados } separando lo que ya existe. */
+function separarDuplicados(nuevos){
+  const disponibles = contarClaves(state.movimientos);
+  const aAnadir = [];
+  let duplicados = 0;
+  nuevos.forEach(n => {
+    const k = claveMovimiento(n);
+    const quedan = disponibles.get(k) || 0;
+    if (quedan > 0){ disponibles.set(k, quedan - 1); duplicados++; }
+    else aAnadir.push(n);
+  });
+  return { aAnadir, duplicados };
+}
+
+/* --- Interfaz -------------------------------------------------------------- */
+function avisoAlmacen(texto){
+  const card = document.getElementById('storageWarn');
+  document.getElementById('storageWarnText').textContent = texto;
+  card.style.display = texto ? 'block' : 'none';
+}
+
+function renderStorageCard(){
+  const card = document.getElementById('storageCard');
+  const info = document.getElementById('storageInfo');
+  if (!almacenDisponible()){
+    card.style.display = 'none';
+    avisoAlmacen('Este navegador no permite guardar datos (modo incógnito o almacenamiento bloqueado). La app funciona igual, pero tendrás que volver a cargar el CSV cada vez.');
+    return;
+  }
+  const d = leerGuardado();
+  if (!d || !d.movimientos.length){ card.style.display = 'none'; return; }
+  const fecha = new Date(d.guardado);
+  const cuando = isNaN(fecha.getTime())
+    ? ''
+    : ` · guardado el ${String(fecha.getDate()).padStart(2,'0')}/${String(fecha.getMonth()+1).padStart(2,'0')}/${fecha.getFullYear()} a las ${String(fecha.getHours()).padStart(2,'0')}:${String(fecha.getMinutes()).padStart(2,'0')}`;
+  const cuentas = [...new Set(d.movimientos.map(m => m.fu).filter(Boolean))];
+  info.textContent = `${d.movimientos.length} movimientos${cuentas.length ? ' de ' + cuentas.join(', ') : ''}${cuando}. No hace falta que vuelvas a subir el CSV.`;
+  card.style.display = 'block';
+}
+
+function restaurarEstado(){
+  const d = leerGuardado();
+  renderStorageCard();
+  if (!d) return false;
+
+  state.movimientos = d.movimientos.map(deserializarMovimiento).filter(m => !isNaN(m.importe));
+  if (Array.isArray(d.rules) && d.rules.length) state.rules = d.rules;
+  if (Array.isArray(d.transferKeywords)) state.transferKeywords = d.transferKeywords;
+  if (typeof d.excludeOutliers === 'boolean') state.excludeOutliers = d.excludeOutliers;
+
+  flagAll(state.movimientos);
+  document.getElementById('excludeOutliers').checked = state.excludeOutliers;
+  renderRules();
+  renderSources();
+  renderMovimientos();
+  populatePeriodSelectors();
+  renderResumen();
+  renderExportar();
+  return true;
+}
+
+document.getElementById('forgetDataBtn').addEventListener('click', () => {
+  if (!confirm('Se borrarán de este navegador los movimientos y las reglas guardados. Lo que tengas en pantalla ahora mismo también se vaciará. ¿Continuar?')) return;
+  olvidarGuardado();
+  state.movimientos = [];
+  state.rules = DEFAULT_RULES.map(r => ({ ...r }));
+  state.transferKeywords = [...DEFAULT_TRANSFER_KEYWORDS];
+  flagAll(state.movimientos);
+  renderRules();
+  renderSources();
+  renderMovimientos();
+  populatePeriodSelectors();
+  renderResumen();
+  renderExportar();
+  renderStorageCard();
+});
+
+// Red de seguridad: si algun cambio se ha escapado sin llamar a persistir(),
+// se guarda igualmente al cerrar u ocultar la pestana.
+window.addEventListener('beforeunload', () => { if (state.movimientos.length) persistir(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden' && state.movimientos.length) persistir();
+});
+
+restaurarEstado();
+</script>
+</body>
+</html>
